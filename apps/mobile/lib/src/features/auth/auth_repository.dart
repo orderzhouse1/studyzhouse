@@ -35,7 +35,7 @@ class AuthRepository {
 
       final login = LoginResponse.fromEnvelope(body);
 
-      if (!login.user.isStudent) {
+      if (!login.user.canUseMobileApp) {
         await _storage.clearSession();
         throw ApiException(
           message: AuthMessages.studentOnly,

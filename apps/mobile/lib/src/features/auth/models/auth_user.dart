@@ -18,6 +18,15 @@ class AuthUser {
 
   bool get isStudent => role == "STUDENT";
 
+  /// Staff roles — trusted from `/auth/me` / login response only. Every admin
+  /// endpoint is still authorized server-side; this only selects the UI shell.
+  bool get isAdmin => role == "ADMIN" || role == "SUPER_ADMIN";
+
+  bool get isSuperAdmin => role == "SUPER_ADMIN";
+
+  /// Roles that may sign in to the mobile app.
+  bool get canUseMobileApp => isStudent || isAdmin;
+
   factory AuthUser.fromJson(Map<String, dynamic> json) {
     return AuthUser(
       id: json["id"] as String,

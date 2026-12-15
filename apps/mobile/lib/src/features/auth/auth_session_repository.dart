@@ -78,7 +78,7 @@ class AuthSessionRepository {
   }
 
   SessionValidationResult _validateUser(AuthUser user) {
-    if (!user.isStudent) {
+    if (!user.canUseMobileApp) {
       return const SessionNotStudent();
     }
     if (user.status != "ACTIVE") {

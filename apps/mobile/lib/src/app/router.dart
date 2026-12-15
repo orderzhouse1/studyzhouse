@@ -20,6 +20,17 @@ import "../features/utilities/purchases_screen.dart";
 import "../features/utilities/redeem_screen.dart";
 import "../features/utilities/settings_screen.dart";
 import "../features/utilities/push_diagnostics_screen.dart";
+import "../core/auth/current_user_provider.dart";
+import "../features/ops/ops_shell.dart";
+import "../features/ops/screens/activation_code_screen.dart";
+import "../features/ops/screens/certificates_screen.dart";
+import "../features/ops/screens/ops_home_screen.dart";
+import "../features/ops/screens/ops_more_screen.dart";
+import "../features/ops/screens/payments_screen.dart";
+import "../features/ops/screens/progress_control_screen.dart";
+import "../features/ops/screens/student_detail_screen.dart";
+import "../features/ops/screens/students_screen.dart";
+import "route_guard.dart";
 import "student_shell.dart";
 
 final _rootNavigatorKey = GlobalKey<NavigatorState>();
@@ -28,7 +39,85 @@ final routerProvider = Provider<GoRouter>((ref) {
   return GoRouter(
     navigatorKey: _rootNavigatorKey,
     initialLocation: "/splash",
+    redirect: (context, state) =>
+        roleRedirect(state.uri.path, ref.read(currentUserProvider)),
     routes: [
+      // ---------------- Staff Operations Center ----------------
+      GoRoute(
+        path: "/ops/student/:id",
+        parentNavigatorKey: _rootNavigatorKey,
+        builder: (context, state) =>
+            StudentDetailScreen(studentId: state.pathParameters["id"]!),
+      ),
+      GoRoute(
+        path: "/ops/student/:id/progress/:enrollmentId",
+        parentNavigatorKey: _rootNavigatorKey,
+        builder: (context, state) => ProgressControlScreen(
+          studentId: state.pathParameters["id"]!,
+          enrollmentId: state.pathParameters["enrollmentId"]!,
+        ),
+      ),
+      GoRoute(
+        path: "/ops/payment/:id",
+        parentNavigatorKey: _rootNavigatorKey,
+        builder: (context, state) =>
+            PaymentDetailScreen(id: state.pathParameters["id"]!),
+      ),
+      GoRoute(
+        path: "/ops/activation-code",
+        parentNavigatorKey: _rootNavigatorKey,
+        builder: (context, state) => const ActivationCodeScreen(),
+      ),
+      GoRoute(
+        path: "/ops/certificates",
+        parentNavigatorKey: _rootNavigatorKey,
+        builder: (context, state) => CertificatesScreen(
+          studentId: state.uri.queryParameters["studentId"],
+        ),
+      ),
+      StatefulShellRoute.indexedStack(
+        builder: (context, state, navigationShell) =>
+            OpsShell(navigationShell: navigationShell),
+        branches: [
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: "/ops",
+                builder: (context, state) => const OpsHomeScreen(),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: "/ops/students",
+                builder: (context, state) => StudentsScreen(
+                  key: ValueKey(state.uri.toString()),
+                  intent: state.uri.queryParameters["intent"],
+                  autofocus: state.uri.queryParameters["focus"] == "1",
+                ),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: "/ops/payments",
+                builder: (context, state) => const PaymentsScreen(),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: "/ops/more",
+                builder: (context, state) => const OpsMoreScreen(),
+              ),
+            ],
+          ),
+        ],
+      ),
+      // ---------------- Student experience (unchanged) ----------------
       GoRoute(
         path: "/splash",
         builder: (context, state) => const SplashScreen(),
