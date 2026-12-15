@@ -355,7 +355,7 @@ class _CoursePickerSheetState extends State<_CoursePickerSheet> {
                           minTileHeight: 56,
                           title: Text(c.title),
                           subtitle: Text(c.isFree ? "مجاني" : "مدفوع"),
-                          trailing: const Icon(Icons.chevron_left_rounded),
+                          trailing: const Icon(Icons.chevron_right_rounded),
                           onTap: () => Navigator.of(context).pop(c),
                         );
                       },

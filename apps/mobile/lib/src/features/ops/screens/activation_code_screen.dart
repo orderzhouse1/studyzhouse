@@ -202,7 +202,7 @@ class _ActivationCodeScreenState extends ConsumerState<ActivationCodeScreen> {
                     ),
                   ),
                 ),
-                const Icon(Icons.chevron_left_rounded),
+                const Icon(Icons.chevron_right_rounded),
               ],
             ),
           ),

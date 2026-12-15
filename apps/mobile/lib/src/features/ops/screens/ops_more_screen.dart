@@ -143,7 +143,7 @@ class _Tile extends StatelessWidget {
             style: const TextStyle(fontWeight: FontWeight.w700),
           ),
           subtitle: subtitle == null ? null : Text(subtitle!),
-          trailing: const Icon(Icons.chevron_left_rounded),
+          trailing: const Icon(Icons.chevron_right_rounded),
         ),
       ),
     );

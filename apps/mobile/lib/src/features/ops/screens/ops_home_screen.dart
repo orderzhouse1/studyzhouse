@@ -141,6 +141,7 @@ class OpsHomeScreen extends ConsumerWidget {
                   const OpsSectionTitle("إجراءات سريعة"),
                   GridView.count(
                     shrinkWrap: true,
+                    padding: EdgeInsets.zero,
                     physics: const NeverScrollableScrollPhysics(),
                     crossAxisCount: 3,
                     mainAxisSpacing: 10,
@@ -185,7 +186,7 @@ class OpsHomeScreen extends ConsumerWidget {
                                 ref.invalidate(pendingPaymentsCountProvider),
                           ),
                         ),
-                        const Icon(Icons.chevron_left_rounded),
+                        const Icon(Icons.chevron_right_rounded),
                       ],
                     ),
                   ),
