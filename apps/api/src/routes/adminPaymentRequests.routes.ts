@@ -37,6 +37,12 @@ adminPaymentRequestsRouter.post(
 );
 
 adminPaymentRequestsRouter.get(
+  "/:paymentRequestId/receipt",
+  validateParams(paymentRequestIdParamsSchema),
+  asyncHandler(adminPaymentRequestController.getPaymentRequestReceiptAdmin),
+);
+
+adminPaymentRequestsRouter.get(
   "/:paymentRequestId",
   validateParams(paymentRequestIdParamsSchema),
   asyncHandler(adminPaymentRequestController.getPaymentRequestAdmin),

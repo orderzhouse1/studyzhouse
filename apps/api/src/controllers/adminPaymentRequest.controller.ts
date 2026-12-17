@@ -1,3 +1,4 @@
+import fs from "node:fs/promises";
 import type { Request, Response } from "express";
 import {
   CourseStatus,
@@ -11,6 +12,7 @@ import {
 import { AppError } from "../lib/AppError.js";
 import { decimalToString } from "../lib/courseMapper.js";
 import { prismaSkipTake } from "../lib/pagination.js";
+import { resolvePaymentProofFile } from "../lib/paymentProofStorage.js";
 import { prisma } from "../lib/prisma.js";
 import { writeAuditLog } from "../services/audit.service.js";
 import { createNotification } from "../services/notification.service.js";
@@ -186,6 +188,7 @@ export async function getPaymentRequestAdmin(
       payerPhone: row.payerPhone,
       note: row.studentNote,
       rejectionReason: row.rejectionReason,
+      hasReceipt: Boolean(row.proofImageUrl),
       reviewedAt: row.reviewedAt?.toISOString() ?? null,
       reviewedBy: row.reviewedBy
         ? {
@@ -208,6 +211,35 @@ export async function getPaymentRequestAdmin(
       enrollment,
     },
   });
+}
+
+/**
+ * Streams the uploaded CliQ receipt to authenticated staff. The stored path is
+ * never returned to the client.
+ */
+export async function getPaymentRequestReceiptAdmin(
+  req: Request,
+  res: Response,
+): Promise<void> {
+  const paymentRequestId = String(
+    (req.validatedParams as { paymentRequestId: string }).paymentRequestId,
+  );
+
+  const row = await prisma.paymentRequest.findUnique({
+    where: { id: paymentRequestId },
+    select: { proofImageUrl: true },
+  });
+  const file = resolvePaymentProofFile(row?.proofImageUrl);
+  const image = file ? await fs.readFile(file.path).catch(() => null) : null;
+
+  if (!file || !image) {
+    throw new AppError("NOT_FOUND", "لا توجد صورة إيصال لهذا الطلب.", 404);
+  }
+
+  res.setHeader("Content-Type", file.mime);
+  res.setHeader("Cache-Control", "private, no-store");
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.status(200).send(image);
 }
 
 export async function approvePaymentRequestAdmin(
@@ -234,6 +266,25 @@ export async function approvePaymentRequestAdmin(
     }
 
     if (pr.status !== PaymentRequestStatus.PENDING) {
+      throw new AppError(
+        "INVALID_STATUS",
+        "يمكن قبول الطلبات قيد المراجعة فقط.",
+        400,
+      );
+    }
+
+    // Claim the request atomically: a concurrent approve/reject waits on the
+    // row lock and then matches nothing. Any throw below rolls the claim back.
+    const claimed = await tx.paymentRequest.updateMany({
+      where: { id: pr.id, status: PaymentRequestStatus.PENDING },
+      data: {
+        status: PaymentRequestStatus.APPROVED,
+        reviewedById: actorId,
+        reviewedAt: new Date(),
+        rejectionReason: null,
+      },
+    });
+    if (claimed.count !== 1) {
       throw new AppError(
         "INVALID_STATUS",
         "يمكن قبول الطلبات قيد المراجعة فقط.",
@@ -290,16 +341,6 @@ export async function approvePaymentRequestAdmin(
         },
       });
     }
-
-    await tx.paymentRequest.update({
-      where: { id: pr.id },
-      data: {
-        status: PaymentRequestStatus.APPROVED,
-        reviewedById: actorId,
-        reviewedAt: new Date(),
-        rejectionReason: null,
-      },
-    });
 
     return {
       enrollment,
@@ -378,8 +419,8 @@ export async function rejectPaymentRequestAdmin(
     );
   }
 
-  await prisma.paymentRequest.update({
-    where: { id: paymentRequestId },
+  const rejected = await prisma.paymentRequest.updateMany({
+    where: { id: paymentRequestId, status: PaymentRequestStatus.PENDING },
     data: {
       status: PaymentRequestStatus.REJECTED,
       reviewedById: actorId,
@@ -387,6 +428,13 @@ export async function rejectPaymentRequestAdmin(
       rejectionReason: body.rejectionReason.trim(),
     },
   });
+  if (rejected.count !== 1) {
+    throw new AppError(
+      "INVALID_STATUS",
+      "يمكن رفض الطلبات قيد المراجعة فقط.",
+      400,
+    );
+  }
 
   await writeAuditLog({
     actorId,
