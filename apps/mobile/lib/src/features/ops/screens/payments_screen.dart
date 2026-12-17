@@ -1,7 +1,10 @@
+import "dart:typed_data";
+
 import "package:flutter/material.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:go_router/go_router.dart";
 
+import "../../../core/network/api_exception.dart";
 import "../../../core/theme/app_colors.dart";
 import "../../../core/widgets/error_state.dart";
 import "../data/ops_models.dart";
@@ -252,10 +255,7 @@ class _PaymentDetailScreenState extends ConsumerState<PaymentDetailScreen> {
                 ),
               ),
               const SizedBox(height: 10),
-              const Text(
-                "صورة الإيصال متاحة للمراجعة من لوحة الويب.",
-                style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
-              ),
+              _ReceiptSection(detail: d),
               if (d.isPending) ...[
                 const SizedBox(height: 20),
                 FilledButton.icon(
@@ -290,6 +290,77 @@ class _PaymentDetailScreenState extends ConsumerState<PaymentDetailScreen> {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+final _receiptProvider = FutureProvider.autoDispose.family<Uint8List, String>(
+  (ref, id) => ref.watch(opsRepositoryProvider).getPaymentReceipt(id),
+);
+
+class _ReceiptSection extends ConsumerWidget {
+  const _ReceiptSection({required this.detail});
+
+  final PaymentRequestDetail detail;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    if (detail.hasReceipt != true) {
+      return Text(
+        detail.hasReceipt == null
+            ? "عرض صورة الإيصال غير متاح حالياً. تحقّق من وصول المبلغ في حساب CliQ قبل القبول."
+            : "لم يرفق الطالب صورة إيصال. تحقّق من رقم العملية في حساب CliQ قبل القبول.",
+        style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+      );
+    }
+    return OpsCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Text(
+            "صورة الإيصال",
+            style: TextStyle(fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 10),
+          ref
+              .watch(_receiptProvider(detail.id))
+              .when(
+                loading: () => const SizedBox(
+                  height: 160,
+                  child: Center(child: CircularProgressIndicator()),
+                ),
+                error: (e, _) => e is ApiException && e.statusCode == 404
+                    ? const Text(
+                        "ملف الإيصال لم يعد موجوداً على الخادم. تحقّق من وصول المبلغ في حساب CliQ قبل القبول.",
+                        style: TextStyle(fontSize: 12, color: opsWarning),
+                      )
+                    : TextButton.icon(
+                        onPressed: () =>
+                            ref.invalidate(_receiptProvider(detail.id)),
+                        icon: const Icon(Icons.refresh_rounded),
+                        label: const Text(
+                          "تعذّر تحميل الإيصال — إعادة المحاولة",
+                        ),
+                      ),
+                data: (bytes) => ClipRRect(
+                  borderRadius: BorderRadius.circular(12),
+                  child: SizedBox(
+                    height: 320,
+                    child: InteractiveViewer(
+                      maxScale: 5,
+                      child: Image.memory(
+                        bytes,
+                        fit: BoxFit.contain,
+                        semanticLabel: "صورة إيصال الدفع",
+                        errorBuilder: (_, _, _) =>
+                            const Center(child: Text("تعذّر عرض الصورة.")),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+        ],
       ),
     );
   }

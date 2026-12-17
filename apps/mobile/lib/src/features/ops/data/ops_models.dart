@@ -265,6 +265,7 @@ class PaymentRequestDetail {
     this.rejectionReason,
     this.reviewedAt,
     this.reviewedByName,
+    this.hasReceipt,
   });
 
   final String id;
@@ -285,6 +286,9 @@ class PaymentRequestDetail {
   final String? rejectionReason;
   final String? reviewedAt;
   final String? reviewedByName;
+
+  /// Null when the server predates the receipt endpoint.
+  final bool? hasReceipt;
 
   bool get isPending => status == "PENDING";
 
@@ -320,6 +324,7 @@ class PaymentRequestDetail {
       rejectionReason: _ns(j["rejectionReason"]),
       reviewedAt: _ns(j["reviewedAt"]),
       reviewedByName: rb is Map<String, dynamic> ? _ns(rb["fullName"]) : null,
+      hasReceipt: j["hasReceipt"] as bool?,
     );
   }
 }

@@ -1,3 +1,5 @@
+import "dart:typed_data";
+
 import "package:dio/dio.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 
@@ -14,11 +16,31 @@ class OpsRepository {
   final ApiClient _client;
 
   static const pageSize = 20;
+  static const outcomeUnknown = "OUTCOME_UNKNOWN";
+  static const outcomeUnknownMessage =
+      "انقطع الاتصال قبل تأكيد النتيجة، وقد تكون العملية نُفِّذت. "
+      "راجع الحالة الحالية قبل إعادة المحاولة.";
 
   Future<T> _run<T>(Future<T> Function() body) async {
     try {
       return await body();
     } on DioException catch (e) {
+      throw apiExceptionFromDio(e);
+    }
+  }
+
+  /// For writes: if the connection drops after the request may have left the
+  /// device, the server may have applied it. Never retried automatically.
+  Future<T> _write<T>(Future<T> Function() body) async {
+    try {
+      return await body();
+    } on DioException catch (e) {
+      if (e.response == null && e.type != DioExceptionType.connectionTimeout) {
+        throw ApiException(
+          message: outcomeUnknownMessage,
+          code: outcomeUnknown,
+        );
+      }
       throw apiExceptionFromDio(e);
     }
   }
@@ -69,7 +91,7 @@ class OpsRepository {
   });
 
   Future<void> enrollStudent(String studentId, String courseId) =>
-      _run(() async {
+      _write(() async {
         await _client.post<Map<String, dynamic>>(
           "/admin/students/$studentId/enrollments",
           data: {"courseId": courseId},
@@ -77,7 +99,7 @@ class OpsRepository {
       });
 
   Future<void> setStudentStatus(String studentId, String status) =>
-      _run(() async {
+      _write(() async {
         await _client.patch<Map<String, dynamic>>(
           "/admin/students/$studentId",
           data: {"status": status},
@@ -107,7 +129,7 @@ class OpsRepository {
     required int usageLimit,
     DateTime? expiresAt,
     String? note,
-  }) => _run(() async {
+  }) => _write(() async {
     final r = await _client.post<Map<String, dynamic>>(
       "/admin/activation-codes",
       data: {
@@ -159,19 +181,29 @@ class OpsRepository {
     return PaymentRequestDetail.fromJson(_data(r));
   });
 
-  Future<void> approvePaymentRequest(String id) => _run(() async {
+  /// Receipt bytes over the authenticated channel; kept in memory only.
+  Future<Uint8List> getPaymentReceipt(String id) => _run(() async {
+    final r = await _client.dio.get<List<int>>(
+      "/admin/payment-requests/$id/receipt",
+      options: Options(responseType: ResponseType.bytes),
+    );
+    return Uint8List.fromList(r.data ?? const []);
+  });
+
+  Future<void> approvePaymentRequest(String id) => _write(() async {
     await _client.post<Map<String, dynamic>>(
       "/admin/payment-requests/$id/approve",
       data: <String, dynamic>{},
     );
   });
 
-  Future<void> rejectPaymentRequest(String id, String reason) => _run(() async {
-    await _client.post<Map<String, dynamic>>(
-      "/admin/payment-requests/$id/reject",
-      data: {"rejectionReason": reason.trim()},
-    );
-  });
+  Future<void> rejectPaymentRequest(String id, String reason) =>
+      _write(() async {
+        await _client.post<Map<String, dynamic>>(
+          "/admin/payment-requests/$id/reject",
+          data: {"rejectionReason": reason.trim()},
+        );
+      });
 
   // ---------------- Progress control (SUPER_ADMIN only on server) ----------
 
@@ -193,7 +225,7 @@ class OpsRepository {
     String enrollmentId,
     String action,
     String reason,
-  ) => _run(() async {
+  ) => _write(() async {
     await _client.post<Map<String, dynamic>>(
       "${_progressBase(studentId, enrollmentId)}/$action",
       data: {"reason": reason.trim()},

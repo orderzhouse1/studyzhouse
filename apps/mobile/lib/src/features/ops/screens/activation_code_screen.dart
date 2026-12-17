@@ -3,6 +3,7 @@ import "package:flutter/services.dart";
 import "package:flutter_riverpod/flutter_riverpod.dart";
 import "package:share_plus/share_plus.dart";
 
+import "../../../core/network/api_exception.dart";
 import "../../../core/theme/app_colors.dart";
 import "../../../core/widgets/error_state.dart";
 import "../data/ops_models.dart";
@@ -89,7 +90,17 @@ class _ActivationCodeScreenState extends ConsumerState<ActivationCodeScreen> {
       if (!mounted) return;
       setState(() => _result = r);
     } catch (e) {
-      if (mounted) showOpsSnack(context, e.toString(), error: true);
+      if (mounted) {
+        final unknown =
+            e is ApiException && e.code == OpsRepository.outcomeUnknown;
+        showOpsSnack(
+          context,
+          unknown
+              ? "انقطع الاتصال وقد يكون الكود أُصدر فعلاً. راجع أكواد التفعيل في لوحة الويب قبل إصدار كود آخر."
+              : e.toString(),
+          error: true,
+        );
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
