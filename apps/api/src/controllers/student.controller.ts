@@ -17,7 +17,7 @@ import {
 import {
   assertIosCourseDetailVisible,
   assertIosCourseLearnable,
-  iosPublishedCourseVisibilityWhere,
+  iosEnrolledCourseWhere,
 } from "../lib/iosCourseAccess.js";
 import { mapCoursePublic } from "../lib/courseMapper.js";
 import { prisma } from "../lib/prisma.js";
@@ -37,7 +37,7 @@ function publishedEnrollmentCourseScopeForClient(req: Request) {
   if (isIosAppClient(req)) {
     return {
       status: CourseStatus.PUBLISHED,
-      AND: [iosPublishedCourseVisibilityWhere()],
+      AND: [iosEnrolledCourseWhere()],
     };
   }
   return {

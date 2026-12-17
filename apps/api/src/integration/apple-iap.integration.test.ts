@@ -103,6 +103,9 @@ describeIntegration("iOS learning companion access (TEST_DATABASE_URL)", () => {
         slug: `paid-course-${runId}`,
         description: "Paid course enrolled elsewhere.",
         pricingType: PricingType.PAID,
+        // Has an Apple product, but new iOS sales are paused.
+        appleProductId: `test_${runId}`,
+        iosPurchasable: false,
         price: 9.99,
         currency: "JOD",
         status: CourseStatus.PUBLISHED,
@@ -213,6 +216,24 @@ describeIntegration("iOS learning companion access (TEST_DATABASE_URL)", () => {
       course: { slug: string };
     }>;
     expect(items.some((i) => i.course.slug === paidCourseSlug)).toBe(true);
+  });
+
+  it("iOS hides an enrolled paid course that has no Apple product", async () => {
+    const setProduct = (appleProductId: string | null) =>
+      prisma.course.update({
+        where: { id: paidCourseId },
+        data: { appleProductId },
+      });
+    await setProduct(null);
+    try {
+      const res = await request(app)
+        .get(`${base}/student/courses/${paidCourseSlug}/access`)
+        .set("Authorization", `Bearer ${studentToken}`)
+        .set("X-Client-Platform", "ios");
+      expect(res.status).toBe(404);
+    } finally {
+      await setProduct(`test_${runId}`);
+    }
   });
 
   it("Android still sees paid course in catalog", async () => {

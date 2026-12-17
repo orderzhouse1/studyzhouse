@@ -76,6 +76,21 @@ describe("iosCourseAccess Apple IAP mode", () => {
     ).not.toThrow();
   });
 
+  it("keeps enrolled access when sales of a mapped course are paused", () => {
+    const paused = { ...iapPaid, iosPurchasable: false };
+    expect(isCourseVisibleOnIosCatalog(paused)).toBe(false);
+    expect(() =>
+      assertIosCourseDetailVisible(iosReq(), paused, true),
+    ).not.toThrow();
+    expect(() => assertIosCourseLearnable(iosReq(), paused, true)).not.toThrow();
+    expect(() => assertIosCourseDetailVisible(iosReq(), paused, false)).toThrow(
+      AppError,
+    );
+    expect(() => assertIosCourseLearnable(iosReq(), paused, false)).toThrow(
+      AppError,
+    );
+  });
+
   it("keeps Android reader enrolled-only detail", () => {
     expect(() =>
       assertIosCourseDetailVisible(androidReq(), iapPaid, false),

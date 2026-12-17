@@ -30,6 +30,32 @@ export function isIosPurchasablePaidCourse(
 }
 
 /**
+ * Existing entitlement, independent of whether the course can be bought today.
+ * App Review Guideline 3.1.3(b) allows content acquired on other platforms only
+ * when the item is also offered as an in-app purchase, so an Apple product is
+ * required; pausing sales (iosPurchasable=false) must not lock out enrolled
+ * students. Callers must check that the enrollment is ACTIVE.
+ */
+export function isIosEnrolledCourseAccessible(
+  course: IosCourseIapFields,
+): boolean {
+  return (
+    course.pricingType === PricingType.FREE ||
+    Boolean(course.appleProductId?.trim())
+  );
+}
+
+/** Query form of {@link isIosEnrolledCourseAccessible}. */
+export function iosEnrolledCourseWhere(): Prisma.CourseWhereInput {
+  return {
+    OR: [
+      { pricingType: PricingType.FREE },
+      { appleProductId: { not: null } },
+    ],
+  };
+}
+
+/**
  * iOS public catalog: free courses + Apple-IAP mapped paid courses.
  * Android reader catalog stays free-only (unchanged).
  */
@@ -79,7 +105,8 @@ export function assertIosCourseCatalogVisible(
 /**
  * iOS detail:
  * - free courses visible
- * - IAP-mapped paid courses visible (purchase or learn)
+ * - purchasable paid courses visible
+ * - paid courses with an Apple product visible to enrolled students
  * - other paid courses hidden
  *
  * Android reader: enrolled-only (unchanged).
@@ -92,6 +119,7 @@ export function assertIosCourseDetailVisible(
   if (isIosAppClient(req)) {
     if (course.pricingType === PricingType.FREE) return;
     if (isIosPurchasablePaidCourse(course)) return;
+    if (isEnrolled && isIosEnrolledCourseAccessible(course)) return;
     throw new AppError("NOT_FOUND", "الكورس غير موجود.", 404);
   }
   if (isAndroidAppClient(req)) {
@@ -102,7 +130,7 @@ export function assertIosCourseDetailVisible(
 
 /**
  * Learn access:
- * - iOS paid: enrollment required AND course must be Apple-IAP mapped
+ * - iOS paid: enrollment required AND course must have an Apple product
  * - Android: enrollment required (unchanged)
  */
 export function assertIosCourseLearnable(
@@ -114,10 +142,7 @@ export function assertIosCourseLearnable(
     if (!isEnrolled) {
       throw new AppError("NOT_FOUND", "الكورس غير موجود أو غير منشور.", 404);
     }
-    if (
-      course.pricingType === PricingType.PAID &&
-      !isIosPurchasablePaidCourse(course)
-    ) {
+    if (!isIosEnrolledCourseAccessible(course)) {
       throw new AppError("NOT_FOUND", "الكورس غير موجود أو غير منشور.", 404);
     }
     return;
