@@ -11,7 +11,6 @@ import { errorHandler } from "./middlewares/errorHandler.js";
 import { notFoundHandler } from "./middlewares/notFound.js";
 import { getCourseThumbnailsDir } from "./lib/courseThumbnailStorage.js";
 import { getLessonResourcesDir } from "./lib/lessonResourceStorage.js";
-import { getPaymentProofsDir } from "./lib/paymentProofStorage.js";
 import { createApiRouter } from "./routes/index.js";
 
 export function createApp(): Express {
@@ -46,14 +45,7 @@ export function createApp(): Express {
   app.use(express.json({ limit: "8mb" }));
   app.use(cookieParser());
 
-  app.use(
-    "/api/v1/uploads/payment-proofs",
-    express.static(getPaymentProofsDir(), {
-      maxAge: "7d",
-      index: false,
-    }),
-  );
-
+  // Receipts and student submissions are private: served only by authenticated routes.
   app.use(
     "/api/v1/uploads/course-thumbnails",
     express.static(getCourseThumbnailsDir(), {
