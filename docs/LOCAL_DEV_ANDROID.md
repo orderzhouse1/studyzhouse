@@ -67,8 +67,8 @@ pnpm dev:api
 أنشئه بـ:
 
 ```powershell
-$env:STUDENT_EMAIL="ahmed2001@gmail.com"
-$env:STUDENT_PASSWORD="Ahmed2000"
+$env:STUDENT_EMAIL="student@example.test"
+$env:STUDENT_PASSWORD="<YOUR_TEST_PASSWORD>"
 $env:STUDENT_FULL_NAME="Ahmed"
 pnpm db:create-student
 ```
@@ -86,6 +86,6 @@ Invoke-RestMethod http://localhost:4000/api/v1/health
 تسجيل دخول:
 
 ```powershell
-$body = '{"email":"ahmed2001@gmail.com","password":"Ahmed2000"}'
+$body = '{"email":"student@example.test","password":"<YOUR_TEST_PASSWORD>"}'
 Invoke-RestMethod -Uri http://localhost:4000/api/v1/auth/login -Method Post -Body $body -ContentType "application/json"
 ```
