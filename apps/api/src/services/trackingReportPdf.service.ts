@@ -6,6 +6,7 @@ import PDFDocument from "pdfkit";
 
 import { resolveCertificateArabicFontPath } from "./certificatePdf.service.js";
 import * as tracking from "./studentTracking.service.js";
+import { RtlText } from "../lib/pdfRtl.js";
 
 export const REPORT_TIMEZONE = "Asia/Amman";
 
@@ -69,81 +70,11 @@ const ADMIN_EVENT_AR: Record<string, string> = {
 type Col = { title: string; width: number; align?: "right" | "center" | "left"; ltr?: boolean };
 
 
-const ARABIC_RE = /[\u0600-\u06FF\u0750-\u077F\uFB50-\uFDFF\uFE70-\uFEFF]/;
-const ARABIC_MARKS_RE = /[\u064B-\u0652\u0670]/g;
-type Run = { text: string; ar: boolean; w: number };
-type Align = "right" | "center" | "left";
-
-/**
- * Minimal bidi layout for an RTL paragraph: Arabic runs are shaped by fontkit (rtla) in the
- * Arabic font; Latin/digit runs use Helvetica, which the Arabic font lacks. Runs are placed
- * right-to-left in logical order, each Latin run kept left-to-right internally.
- */
-class RtlWriter {
+/** Report writer: shared bidi layout (lib/pdfRtl) plus page flow, headings, tables. */
+class RtlWriter extends RtlText {
   y = PAGE.margin;
-  constructor(readonly doc: PDFKit.PDFDocument, readonly header: string) {}
-
-  private measure(text: string, ar: boolean, size: number): number {
-    this.doc.font(ar ? "ar" : "Helvetica").fontSize(size);
-    return this.doc.widthOfString(text, ar ? ({ features: ["rtla"] } as PDFKit.Mixins.TextOptions) : {});
-  }
-
-  private lines(s: string, width: number, size: number): Run[][] {
-    const words = (s || "").split(/\s+/).filter(Boolean);
-    const space = this.measure(" ", false, size);
-    const out: Run[][] = [];
-    let line: Run[] = [];
-    let lineW = 0;
-    for (let word of words) {
-      const ar = ARABIC_RE.test(word);
-      let ww: number;
-      try {
-        ww = this.measure(word, ar, size);
-      } catch {
-        // fontkit can fail positioning some diacritic combinations; drop the marks for that word.
-        word = word.replace(ARABIC_MARKS_RE, "");
-        ww = this.measure(word, ar, size);
-      }
-      if (line.length && lineW + space + ww > width) {
-        out.push(line);
-        line = [];
-        lineW = 0;
-      }
-      if (ww > width) ww = width; // over-long token: clipped visually rather than overflowing the cell
-      const last = line[line.length - 1];
-      if (last && last.ar === ar) {
-        last.text += " " + word;
-        last.w = this.measure(last.text, ar, size);
-      } else line.push({ text: word, ar, w: ww });
-      lineW = line.reduce((a, r) => a + r.w, 0) + space * (line.length - 1);
-    }
-    if (line.length) out.push(line);
-    return out.length ? out : [[]];
-  }
-
-  lineHeight(size: number) {
-    return size * 1.55;
-  }
-
-  height(s: string, width: number, size: number) {
-    return this.lines(s, width, size).length * this.lineHeight(size);
-  }
-
-  draw(s: string, x: number, y: number, width: number, size: number, color: string, align: Align = "right"): number {
-    const ls = this.lines(s, width, size);
-    const space = this.measure(" ", false, size);
-    ls.forEach((runs, i) => {
-      const lw = runs.reduce((a, r) => a + r.w, 0) + space * Math.max(0, runs.length - 1);
-      let right = align === "right" ? x + width : align === "center" ? x + (width + lw) / 2 : x + lw;
-      const ly = y + i * this.lineHeight(size);
-      for (const r of runs) {
-        const left = right - r.w;
-        this.doc.font(r.ar ? "ar" : "Helvetica").fontSize(size).fillColor(color);
-        this.doc.text(r.text, left, ly + (r.ar ? 0 : size * 0.18), { lineBreak: false, width: r.w + 1, ...(r.ar ? { features: ["rtla"] } : {}) } as PDFKit.Mixins.TextOptions);
-        right = left - space;
-      }
-    });
-    return ls.length * this.lineHeight(size);
+  constructor(doc: PDFKit.PDFDocument, readonly header: string) {
+    super(doc);
   }
 
   ensure(h: number) {

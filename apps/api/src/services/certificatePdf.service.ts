@@ -1,6 +1,6 @@
 /**
  * On-demand StudyzHouse certificate PDF generation (Arabic / RTL).
- * Uses pdfkit + arabic-reshaper + bidi-js. No QR in this phase.
+ * Uses pdfkit with fontkit Arabic shaping (rtla) via lib/pdfRtl; Latin runs in Helvetica. No QR in this phase.
  */
 
 import fs from "node:fs";
@@ -12,6 +12,7 @@ import bidiFactory from "bidi-js";
 import PDFDocument from "pdfkit";
 
 import { AppError } from "../lib/AppError.js";
+import { RtlText } from "../lib/pdfRtl.js";
 
 const bidi = bidiFactory();
 const { convertArabic } = arabicReshaper as {
@@ -200,28 +201,19 @@ export async function generateCertificatePdfBuffer(
         .stroke();
       doc.restore();
 
-      const ar = (s: string) => shapeArabicForPdf(s);
-      const centerY = (y: number, text: string, size: number, color: string) => {
-        doc.fillColor(color).fontSize(size).text(ar(text), margin + 24, y, {
-          width: pageW - (margin + 24) * 2,
-          align: "center",
-          lineBreak: false,
-        });
-      };
+      const rtl = new RtlText(doc);
+      const innerX = margin + 24;
+      const innerW = pageW - (margin + 24) * 2;
+      const centerY = (y: number, text: string, size: number, color: string) =>
+        rtl.draw(text, innerX, y, innerW, size, color, "center");
 
       let y = margin + 36;
 
-      doc
-        .fillColor(COLORS.orange)
-        .fontSize(12)
-        .text("StudyzHouse", margin + 24, y, {
-          width: pageW - (margin + 24) * 2,
-          align: "center",
-        });
+      centerY(y, "StudyzHouse", 12, COLORS.orange);
       y += 28;
 
       centerY(y, "شهادة إتمام", 34, COLORS.navy);
-      y += 44;
+      y += 50;
 
       if (input.status === "REVOKED") {
         doc
@@ -233,13 +225,11 @@ export async function generateCertificatePdfBuffer(
 
       centerY(y, "تُمنح هذه الشهادة إلى", 14, COLORS.muted);
       y += 26;
-      centerY(y, input.studentNameSnapshot.trim(), 26, COLORS.navy);
-      y += 36;
+      y += Math.max(36, centerY(y, input.studentNameSnapshot.trim(), 26, COLORS.navy));
 
       centerY(y, "وذلك لإتمامه بنجاح متطلبات كورس", 13, COLORS.muted);
       y += 24;
-      centerY(y, input.courseTitleSnapshot.trim(), 20, COLORS.orange);
-      y += 40;
+      y += Math.max(40, centerY(y, input.courseTitleSnapshot.trim(), 20, COLORS.orange) + 8);
 
       const detailLines: Array<[string, string]> = [
         ["رقم الشهادة", input.certificateNumber],
@@ -278,59 +268,28 @@ export async function generateCertificatePdfBuffer(
         const row = Math.floor(i / 2);
         const x = margin + 24 + col * colW;
         const dy = y + row * 28;
-        doc
-          .fillColor(COLORS.muted)
-          .fontSize(10)
-          .text(ar(`${label}:`), x, dy, {
-            width: colW - 12,
-            align: "right",
-          });
-        doc
-          .fillColor(COLORS.navy)
-          .fontSize(11)
-          .text(value, x, dy + 12, {
-            width: colW - 12,
-            align: "right",
-          });
+        rtl.draw(`${label}:`, x, dy, colW - 12, 10, COLORS.muted, "right");
+        rtl.draw(value, x, dy + 12, colW - 12, 11, COLORS.navy, "right");
       });
 
       const rows = Math.ceil(detailLines.length / 2);
       y += rows * 28 + 20;
 
-      doc
-        .fillColor(COLORS.muted)
-        .fontSize(10)
-        .text(ar("رابط التحقق:"), margin + 24, y, {
-          width: pageW - (margin + 24) * 2,
-          align: "center",
-        });
+      centerY(y, "رابط التحقق:", 10, COLORS.muted);
       y += 14;
-      doc
-        .fillColor(COLORS.navy)
-        .fontSize(10)
-        .text(input.verificationUrl, margin + 24, y, {
-          width: pageW - (margin + 24) * 2,
-          align: "center",
-          link: input.verificationUrl.startsWith("http")
-            ? input.verificationUrl
-            : undefined,
-        });
+      rtl.draw(
+        input.verificationUrl,
+        innerX,
+        y,
+        innerW,
+        10,
+        COLORS.navy,
+        "center",
+        input.verificationUrl.startsWith("http") ? input.verificationUrl : undefined,
+      );
 
       y = pageH - margin - 48;
-      doc
-        .fillColor(COLORS.muted)
-        .fontSize(10)
-        .text(
-          ar(
-            "يمكن التحقق من صحة هذه الشهادة عبر صفحة التحقق الرسمية في StudyzHouse.",
-          ),
-          margin + 24,
-          y,
-          {
-            width: pageW - (margin + 24) * 2,
-            align: "center",
-          },
-        );
+      centerY(y, "يمكن التحقق من صحة هذه الشهادة عبر صفحة التحقق الرسمية في StudyzHouse.", 10, COLORS.muted);
 
       doc.end();
     });
