@@ -8,6 +8,7 @@ import {
 
 import { AppError } from "../lib/AppError.js";
 import { prisma } from "../lib/prisma.js";
+import { studentCourseWhere } from "../lib/qaPrivateCourses.js";
 
 export type FlatLessonRef = {
   lesson: Lesson;
@@ -57,7 +58,7 @@ export async function assertStudentEnrollmentForPublishedCourse(
   course: Course;
 }> {
   const course = await prisma.course.findFirst({
-    where: { id: courseId, status: CourseStatus.PUBLISHED },
+    where: { id: courseId, ...studentCourseWhere() },
   });
   if (!course) {
     throw new AppError("NOT_FOUND", "الكورس غير متاح أو غير منشور.", 404);

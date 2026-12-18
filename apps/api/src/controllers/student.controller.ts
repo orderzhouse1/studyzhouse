@@ -31,6 +31,7 @@ import {
   normalizeCourseThumbnailUrl,
   type LessonProgressBody,
 } from "@studyhouse/shared";
+import { studentCanAccessCourse, studentCourseWhere } from "../lib/qaPrivateCourses.js";
 
 const DESCRIPTION_MAX = 8000;
 
@@ -339,7 +340,7 @@ export async function getStudentCourseLearn(
     typeof query.lessonId === "string" ? query.lessonId : undefined;
 
   const course = await prisma.course.findFirst({
-    where: { slug: courseSlug, status: CourseStatus.PUBLISHED },
+    where: { slug: courseSlug, ...studentCourseWhere() },
     include: {
       category: true,
       sections: {
@@ -557,7 +558,7 @@ export async function postStudentLessonProgress(
     include: { course: true },
   });
 
-  if (!lesson || lesson.course.status !== CourseStatus.PUBLISHED) {
+  if (!lesson || !studentCanAccessCourse(lesson.course)) {
     throw new AppError("NOT_FOUND", "الدرس غير متاح.", 404);
   }
 
@@ -649,7 +650,7 @@ export async function postStudentLessonComplete(
     include: { course: true },
   });
 
-  if (!lesson || lesson.course.status !== CourseStatus.PUBLISHED) {
+  if (!lesson || !studentCanAccessCourse(lesson.course)) {
     throw new AppError("NOT_FOUND", "الدرس غير متاح.", 404);
   }
 
@@ -732,7 +733,7 @@ export async function getStudentCourseAccess(
   const { courseSlug } = req.validatedParams as { courseSlug: string };
 
   const course = await prisma.course.findFirst({
-    where: { slug: courseSlug, status: CourseStatus.PUBLISHED },
+    where: { slug: courseSlug, ...studentCourseWhere() },
     select: {
       id: true,
       slug: true,
@@ -802,7 +803,7 @@ export async function enrollStudentInFreeCourse(
   const { courseSlug } = req.validatedParams as { courseSlug: string };
 
   const course = await prisma.course.findFirst({
-    where: { slug: courseSlug, status: CourseStatus.PUBLISHED },
+    where: { slug: courseSlug, ...studentCourseWhere() },
     select: { id: true, slug: true, title: true, pricingType: true },
   });
 

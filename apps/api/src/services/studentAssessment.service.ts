@@ -28,6 +28,7 @@ import { AppError } from "../lib/AppError.js";
 import { prisma } from "../lib/prisma.js";
 import { ensureCertificateAfterCourseCompletion } from "./certificate.service.js";
 import { assertStudentEnrollmentForPublishedCourse } from "./studentLearning.service.js";
+import { studentCourseWhere } from "../lib/qaPrivateCourses.js";
 
 export type AssessmentChoicePublic = {
   id: string;
@@ -450,7 +451,7 @@ async function loadEnrollmentForAssessment(
   }
 
   const course = await prisma.course.findFirst({
-    where: { id: courseId, status: CourseStatus.PUBLISHED },
+    where: { id: courseId, ...studentCourseWhere() },
   });
   if (!course) {
     throw new AppError("NOT_FOUND", "الكورس غير متاح أو غير منشور.", 404);
@@ -910,7 +911,7 @@ export async function getLessonAssessmentForStudent(
       where: {
         id: lessonId,
         status: LessonStatus.PUBLISHED,
-        course: { status: CourseStatus.PUBLISHED },
+        course: studentCourseWhere(),
       },
       select: { id: true, courseId: true, title: true },
     });

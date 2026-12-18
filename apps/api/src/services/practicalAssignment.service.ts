@@ -39,6 +39,7 @@ import {
   type PracticalEvaluatorProvider,
 } from "./practicalEvaluator.provider.js";
 import { assertStudentEnrollmentForPublishedCourse } from "./studentLearning.service.js";
+import { studentCanAccessCourse } from "../lib/qaPrivateCourses.js";
 
 /* ═══════════════════════════ Admin: configuration ═══════════════════════════ */
 
@@ -336,11 +337,11 @@ async function loadPublishedForStudent(studentId: string, assignmentId: string) 
     where: { id: assignmentId, status: PracticalAssignmentStatus.PUBLISHED },
     include: {
       lesson: { select: { status: true, title: true } },
-      course: { select: { status: true } },
+      course: { select: { id: true, status: true } },
       resources: { where: { isActive: true, kind: PracticalResourceKind.STUDENT_TASK } },
     },
   });
-  if (!a || a.lesson.status !== LessonStatus.PUBLISHED || a.course.status !== CourseStatus.PUBLISHED) {
+  if (!a || a.lesson.status !== LessonStatus.PUBLISHED || !studentCanAccessCourse(a.course)) {
     throw new AppError("NOT_FOUND", "المهمة غير متاحة.", 404);
   }
   await assertStudentEnrollmentForPublishedCourse(studentId, a.courseId);

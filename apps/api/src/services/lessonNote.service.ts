@@ -12,6 +12,7 @@ import { prisma } from "../lib/prisma.js";
 import {
   assertStudentEnrollmentForPublishedCourse,
 } from "./studentLearning.service.js";
+import { studentCourseWhere } from "../lib/qaPrivateCourses.js";
 
 function mapNote(row: {
   id: string;
@@ -41,7 +42,7 @@ async function assertLessonAccessForStudent(
     where: {
       id: lessonId,
       status: LessonStatus.PUBLISHED,
-      course: { status: CourseStatus.PUBLISHED },
+      course: studentCourseWhere(),
     },
     select: { id: true, courseId: true },
   });

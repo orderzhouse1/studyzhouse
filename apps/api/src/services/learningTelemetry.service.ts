@@ -5,6 +5,7 @@ import { AppError } from "../lib/AppError.js";
 import { isPlausibleSegment, summarizeCoverage } from "../lib/playbackIntervals.js";
 import { prisma } from "../lib/prisma.js";
 import { assertStudentEnrollmentForPublishedCourse } from "./studentLearning.service.js";
+import { studentCanAccessCourse } from "../lib/qaPrivateCourses.js";
 
 /** Max allowed difference between player-reported and stored lesson duration. */
 const DURATION_TOLERANCE_SECONDS = 15;
@@ -35,9 +36,9 @@ export async function ingestTelemetryBatch(
 ): Promise<IngestResult> {
   const lesson = await prisma.lesson.findFirst({
     where: { id: batch.lessonId, status: LessonStatus.PUBLISHED },
-    select: { id: true, courseId: true, youtubeVideoId: true, durationSeconds: true, course: { select: { status: true } } },
+    select: { id: true, courseId: true, youtubeVideoId: true, durationSeconds: true, course: { select: { id: true, status: true } } },
   });
-  if (!lesson || lesson.course.status !== CourseStatus.PUBLISHED) {
+  if (!lesson || !studentCanAccessCourse(lesson.course)) {
     throw new AppError("NOT_FOUND", "الدرس غير متاح.", 404);
   }
   const { enrollment } = await assertStudentEnrollmentForPublishedCourse(studentId, lesson.courseId);
