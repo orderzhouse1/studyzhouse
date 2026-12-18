@@ -5,6 +5,7 @@ import { API_VERSION, apiBasePath } from "@studyhouse/shared";
 
 import { requireAuth } from "../middlewares/requireAuth.js";
 import { requireRole } from "../middlewares/requireRole.js";
+import { adminLearningIntelRouter, studentLearningIntelRouter } from "./learningIntel.routes.js";
 import { authRouter } from "./auth.routes.js";
 import { categoriesAdminRouter } from "./categoriesAdmin.routes.js";
 import { categoriesPublicRouter } from "./categoriesPublic.routes.js";
@@ -199,6 +200,9 @@ export function createApiRouter(): Router {
     requireRole(SUPER_ADMIN_ONLY),
     adminStudentProgressRouter,
   );
+
+  router.use(`${base}/student`, requireAuth, requireRole(STUDENT_ONLY), studentLearningIntelRouter);
+  router.use(`${base}/admin/learning`, requireAuth, requireRole(ADMIN_ACCESS_ROLES), adminLearningIntelRouter);
 
   return router;
 }

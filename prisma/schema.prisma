@@ -243,11 +243,11 @@ model User {
   createdAt       DateTime   @default(now())
   updatedAt       DateTime   @updatedAt
 
-  adminProfile     AdminProfile?
-  coursesCreated   Course[]      @relation("CourseCreator")
-  enrollments      Enrollment[]  @relation("StudentEnrollments")
-  enrollmentsAdded Enrollment[]  @relation("EnrollmentAddedBy")
-  enrollmentFinalAssessmentOverrides Enrollment[] @relation("EnrollmentFinalAssessmentOverrideBy")
+  adminProfile                       AdminProfile?
+  coursesCreated                     Course[]         @relation("CourseCreator")
+  enrollments                        Enrollment[]     @relation("StudentEnrollments")
+  enrollmentsAdded                   Enrollment[]     @relation("EnrollmentAddedBy")
+  enrollmentFinalAssessmentOverrides Enrollment[]     @relation("EnrollmentFinalAssessmentOverrideBy")
   lessonProgressAdminCompletions     LessonProgress[] @relation("LessonProgressAdminCompletedBy")
 
   activationCodesCreated            ActivationCode[]
@@ -275,25 +275,28 @@ model User {
   assessmentAssignmentFilesUploaded AssessmentAssignmentFile[]      @relation("AssessmentAssignmentFileUploader")
   certificates                      Certificate[]
 
-  referralProfile                   StudentReferralProfile?
-  courseReferralLinks               CourseReferralLink[]            @relation("CourseReferralLinkOwner")
-  referralAttributionsAsReferrer    ReferralAttribution[]           @relation("ReferralAttributionReferrer")
-  referralAttributionsAsBuyer       ReferralAttribution[]           @relation("ReferralAttributionBuyer")
-  referralCommissionsEarned         ReferralCommission[]            @relation("ReferralCommissionReferrer")
-  referralCommissionsAsBuyer        ReferralCommission[]            @relation("ReferralCommissionBuyer")
-  referralWithdrawals               ReferralWithdrawalRequest[]     @relation("ReferralWithdrawalStudent")
-  referralWithdrawalsReviewed       ReferralWithdrawalRequest[]     @relation("ReferralWithdrawalReviewer")
-  referralCourseConfigsUpdated      CourseReferralConfig[]          @relation("CourseReferralConfigUpdater")
+  referralProfile                StudentReferralProfile?
+  courseReferralLinks            CourseReferralLink[]        @relation("CourseReferralLinkOwner")
+  referralAttributionsAsReferrer ReferralAttribution[]       @relation("ReferralAttributionReferrer")
+  referralAttributionsAsBuyer    ReferralAttribution[]       @relation("ReferralAttributionBuyer")
+  referralCommissionsEarned      ReferralCommission[]        @relation("ReferralCommissionReferrer")
+  referralCommissionsAsBuyer     ReferralCommission[]        @relation("ReferralCommissionBuyer")
+  referralWithdrawals            ReferralWithdrawalRequest[] @relation("ReferralWithdrawalStudent")
+  referralWithdrawalsReviewed    ReferralWithdrawalRequest[] @relation("ReferralWithdrawalReviewer")
+  referralCourseConfigsUpdated   CourseReferralConfig[]      @relation("CourseReferralConfigUpdater")
 
-  courseOwnerProfile                CourseOwnerProfile?             @relation("CourseOwnerUser")
-  courseOwnersPromoted              CourseOwnerProfile[]            @relation("CourseOwnerPromotedBy")
-  courseOwnerAssignmentsMade        CourseOwnerAssignment[]         @relation("CourseOwnerAssignedBy")
-  courseOwnerAssignmentsRemoved     CourseOwnerAssignment[]         @relation("CourseOwnerUnassignedBy")
-  courseOwnerAgreementsCreated      CourseOwnerAgreement[]          @relation("CourseOwnerAgreementBy")
-  courseOwnerLinksCreated           CourseOwnerReferralLink[]       @relation("CourseOwnerLinkBy")
-  courseOwnerAttributions           CourseOwnerAttribution[]        @relation("CourseOwnerAttributionUser")
-  courseOwnerCorrections            CourseOwnerAttributionCorrection[] @relation("CourseOwnerCorrectionBy")
-  courseOwnerSettlementsRecorded    CourseOwnerSettlement[]         @relation("CourseOwnerSettlementBy")
+  courseOwnerProfile             CourseOwnerProfile?                @relation("CourseOwnerUser")
+  courseOwnersPromoted           CourseOwnerProfile[]               @relation("CourseOwnerPromotedBy")
+  courseOwnerAssignmentsMade     CourseOwnerAssignment[]            @relation("CourseOwnerAssignedBy")
+  courseOwnerAssignmentsRemoved  CourseOwnerAssignment[]            @relation("CourseOwnerUnassignedBy")
+  courseOwnerAgreementsCreated   CourseOwnerAgreement[]             @relation("CourseOwnerAgreementBy")
+  courseOwnerLinksCreated        CourseOwnerReferralLink[]          @relation("CourseOwnerLinkBy")
+  courseOwnerAttributions        CourseOwnerAttribution[]           @relation("CourseOwnerAttributionUser")
+  courseOwnerCorrections         CourseOwnerAttributionCorrection[] @relation("CourseOwnerCorrectionBy")
+  courseOwnerSettlementsRecorded CourseOwnerSettlement[]            @relation("CourseOwnerSettlementBy")
+  playbackSessions               PlaybackSession[]                  @relation("PlaybackSessionStudent")
+  learningEvents                 LearningEvent[]                    @relation("LearningEventStudent")
+  practicalSubmissions           PracticalSubmission[]              @relation("PracticalSubmissionStudent")
 }
 
 model StudentProfile {
@@ -405,6 +408,8 @@ model Course {
   courseOwnerLinks         CourseOwnerReferralLink[]
   courseOwnerAttributions  CourseOwnerAttribution[]
   courseOwnerAllocations   CourseOwnerAllocation[]
+  practicalAssignments     PracticalAssignment[]
+  qualificationPolicy      CourseQualificationPolicy?
 
   @@index([status])
   @@index([iosPurchasable, appleProductId])
@@ -449,49 +454,52 @@ model Lesson {
   assessments           Assessment[]
   assessmentAttempts    AssessmentAttempt[]
   assessmentSubmissions AssessmentSubmission[]
+  playbackSessions      PlaybackSession[]
+  practicalAssignments  PracticalAssignment[]
 
   @@index([courseId])
   @@index([sectionId])
 }
 
 model Enrollment {
-  id                   String                      @id @default(cuid())
-  studentId            String
-  courseId             String
-  source               EnrollmentSource
-  status               EnrollmentStatus            @default(ACTIVE)
-  progressPercent      Int                         @default(0)
-  startedAt            DateTime?
-  completedAt          DateTime?
+  id                                  String                      @id @default(cuid())
+  studentId                           String
+  courseId                            String
+  source                              EnrollmentSource
+  status                              EnrollmentStatus            @default(ACTIVE)
+  progressPercent                     Int                         @default(0)
+  startedAt                           DateTime?
+  completedAt                         DateTime?
   /**
    * How the course was marked complete (nullable until completion is finalized in later phases).
    */
-  completionSource     EnrollmentCompletionSource?
-  courseFinalPassedAt  DateTime?
+  completionSource                    EnrollmentCompletionSource?
+  courseFinalPassedAt                 DateTime?
   /**
    * COURSE_FINAL attempt that caused course completion (optional; set in later phases).
    */
-  courseFinalAttemptId String?                     @unique
+  courseFinalAttemptId                String?                     @unique
   /**
    * Narrow Super Admin override: unlock COURSE_FINAL gating without fabricating lesson progress.
    * Does not grant enrollment, payment entitlement, or certificate issuance by itself.
    */
-  finalAssessmentAccessOverrideAt       DateTime?
-  finalAssessmentAccessOverrideById     String?
-  finalAssessmentAccessOverrideReason   String?
-  enrolledById         String?
-  createdAt            DateTime                    @default(now())
-  updatedAt            DateTime                    @updatedAt
+  finalAssessmentAccessOverrideAt     DateTime?
+  finalAssessmentAccessOverrideById   String?
+  finalAssessmentAccessOverrideReason String?
+  enrolledById                        String?
+  createdAt                           DateTime                    @default(now())
+  updatedAt                           DateTime                    @updatedAt
 
-  student                   User                   @relation("StudentEnrollments", fields: [studentId], references: [id], onDelete: Cascade)
-  course                    Course                 @relation(fields: [courseId], references: [id], onDelete: Cascade)
-  enrolledBy                User?                  @relation("EnrollmentAddedBy", fields: [enrolledById], references: [id], onDelete: SetNull)
-  finalAssessmentAccessOverrideBy User?            @relation("EnrollmentFinalAssessmentOverrideBy", fields: [finalAssessmentAccessOverrideById], references: [id], onDelete: SetNull)
-  lessonProgress            LessonProgress[]
-  assessmentAttempts        AssessmentAttempt[]    @relation("EnrollmentAssessmentAttempts")
-  assessmentSubmissions     AssessmentSubmission[]
-  courseFinalPassingAttempt AssessmentAttempt?     @relation("EnrollmentCourseFinalPass", fields: [courseFinalAttemptId], references: [id], onDelete: SetNull)
-  certificates              Certificate[]
+  student                         User                   @relation("StudentEnrollments", fields: [studentId], references: [id], onDelete: Cascade)
+  course                          Course                 @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  enrolledBy                      User?                  @relation("EnrollmentAddedBy", fields: [enrolledById], references: [id], onDelete: SetNull)
+  finalAssessmentAccessOverrideBy User?                  @relation("EnrollmentFinalAssessmentOverrideBy", fields: [finalAssessmentAccessOverrideById], references: [id], onDelete: SetNull)
+  lessonProgress                  LessonProgress[]
+  assessmentAttempts              AssessmentAttempt[]    @relation("EnrollmentAssessmentAttempts")
+  assessmentSubmissions           AssessmentSubmission[]
+  courseFinalPassingAttempt       AssessmentAttempt?     @relation("EnrollmentCourseFinalPass", fields: [courseFinalAttemptId], references: [id], onDelete: SetNull)
+  certificates                    Certificate[]
+  playbackSessions                PlaybackSession[]
 
   @@unique([studentId, courseId])
   @@index([studentId])
@@ -499,28 +507,28 @@ model Enrollment {
 }
 
 model LessonProgress {
-  id             String    @id @default(cuid())
-  enrollmentId   String
-  studentId      String
-  courseId       String
-  lessonId       String
-  watchedSeconds Int       @default(0)
-  isCompleted    Boolean   @default(false)
-  completedAt    DateTime?
-  lastWatchedAt  DateTime?
+  id                 String    @id @default(cuid())
+  enrollmentId       String
+  studentId          String
+  courseId           String
+  lessonId           String
+  watchedSeconds     Int       @default(0)
+  isCompleted        Boolean   @default(false)
+  completedAt        DateTime?
+  lastWatchedAt      DateTime?
   /**
    * True only when completion was created/forced by Super Admin progress tools.
    * Used so admin revert never erases genuine student completions.
    */
-  adminCompleted     Boolean  @default(false)
+  adminCompleted     Boolean   @default(false)
   adminCompletedById String?
-  createdAt      DateTime  @default(now())
-  updatedAt      DateTime  @updatedAt
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
 
-  enrollment Enrollment @relation(fields: [enrollmentId], references: [id], onDelete: Cascade)
-  student    User       @relation(fields: [studentId], references: [id], onDelete: Cascade)
-  lesson     Lesson     @relation(fields: [lessonId], references: [id], onDelete: Cascade)
-  adminCompletedBy User? @relation("LessonProgressAdminCompletedBy", fields: [adminCompletedById], references: [id], onDelete: SetNull)
+  enrollment       Enrollment @relation(fields: [enrollmentId], references: [id], onDelete: Cascade)
+  student          User       @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  lesson           Lesson     @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  adminCompletedBy User?      @relation("LessonProgressAdminCompletedBy", fields: [adminCompletedById], references: [id], onDelete: SetNull)
 
   @@unique([enrollmentId, lessonId])
   @@index([studentId])
@@ -591,20 +599,20 @@ model PaymentRequest {
   /**
    * Opaque course-referral code captured at payment submission (optional).
    */
-  referralCode             String?
-  referralAttributionId    String?              @unique
+  referralCode          String?
+  referralAttributionId String? @unique
 
-  student              User                 @relation("PaymentStudent", fields: [studentId], references: [id], onDelete: Cascade)
-  course               Course               @relation(fields: [courseId], references: [id], onDelete: Cascade)
-  reviewedBy           User?                @relation("PaymentReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
-  referralAttribution      ReferralAttribution?      @relation(fields: [referralAttributionId], references: [id], onDelete: SetNull)
+  student                  User                    @relation("PaymentStudent", fields: [studentId], references: [id], onDelete: Cascade)
+  course                   Course                  @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  reviewedBy               User?                   @relation("PaymentReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  referralAttribution      ReferralAttribution?    @relation(fields: [referralAttributionId], references: [id], onDelete: SetNull)
   referralCommission       ReferralCommission?
   /**
    * Frozen course-owner referral captured at Cliq submission.
    * Never stores a commission percentage from the client.
    */
-  courseOwnerAttributionId String?                   @unique
-  courseOwnerAttribution   CourseOwnerAttribution?   @relation(fields: [courseOwnerAttributionId], references: [id], onDelete: SetNull)
+  courseOwnerAttributionId String?                 @unique
+  courseOwnerAttribution   CourseOwnerAttribution? @relation(fields: [courseOwnerAttributionId], references: [id], onDelete: SetNull)
   courseOwnerAllocations   CourseOwnerAllocation[]
 
   @@index([status])
@@ -751,8 +759,8 @@ model AppleIapPurchase {
   createdAt             DateTime               @default(now())
   updatedAt             DateTime               @updatedAt
 
-  student User   @relation(fields: [studentId], references: [id], onDelete: Cascade)
-  course  Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  student                User                    @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  course                 Course                  @relation(fields: [courseId], references: [id], onDelete: Cascade)
   courseOwnerAllocations CourseOwnerAllocation[]
 
   @@index([studentId])
@@ -799,74 +807,74 @@ model MobilePushToken {
 
 /// Generic assessment: lesson quiz or course final exam. Disabled by default until Phase 3+.
 model Assessment {
-  id                          String                 @id @default(cuid())
-  courseId                    String
+  id                             String                 @id @default(cuid())
+  courseId                       String
   /**
    * Required when scope = LESSON_QUIZ; must be null when scope = COURSE_FINAL.
    */
-  lessonId                    String?
-  scope                       AssessmentScope
+  lessonId                       String?
+  scope                          AssessmentScope
   /**
    * QUIZ = MCQ/TRUE_FALSE engine. PDF_ASSIGNMENT = download PDF + shared auditor prompt (no auto-grade).
    */
-  deliveryMode                AssessmentDeliveryMode @default(QUIZ)
-  title                       String
-  description                 String?
-  isEnabled                   Boolean                @default(false)
+  deliveryMode                   AssessmentDeliveryMode @default(QUIZ)
+  title                          String
+  description                    String?
+  isEnabled                      Boolean                @default(false)
   /**
    * Passing score percentage 0–100.
    */
-  passingScore                Int                    @default(70)
-  maxAttempts                 Int                    @default(3)
-  timeLimitMinutes            Int?
-  randomizeQuestions          Boolean                @default(false)
-  randomizeChoices            Boolean                @default(false)
-  showResultImmediately       Boolean                @default(true)
-  allowAnswerReview           Boolean                @default(false)
+  passingScore                   Int                    @default(70)
+  maxAttempts                    Int                    @default(3)
+  timeLimitMinutes               Int?
+  randomizeQuestions             Boolean                @default(false)
+  randomizeChoices               Boolean                @default(false)
+  showResultImmediately          Boolean                @default(true)
+  allowAnswerReview              Boolean                @default(false)
   /**
    * LESSON_QUIZ: if true, lesson is not fully complete until this quiz is passed (enforced in later phases).
    * Not enforced for PDF_ASSIGNMENT in this phase (no auto-pass).
    */
-  blocksLessonCompletion      Boolean                @default(true)
+  blocksLessonCompletion         Boolean                @default(true)
   /**
    * LESSON_QUIZ: if true, quiz affects course progress/completion rules for required lessons (later phases).
    * PDF_ASSIGNMENT quizzes are excluded from required-pass checks in this phase.
    */
-  isRequiredForCourseProgress Boolean                @default(true)
+  isRequiredForCourseProgress    Boolean                @default(true)
   /**
    * Legacy/local: private relative path under apps/api/private/assessment-assignments (never public).
    */
-  assignmentPdfPath           String?
-  assignmentPdfOriginalName   String?
-  assignmentPdfUploadedAt     DateTime?
-  assignmentPdfSize           Int?
+  assignmentPdfPath              String?
+  assignmentPdfOriginalName      String?
+  assignmentPdfUploadedAt        DateTime?
+  assignmentPdfSize              Int?
   /**
    * Storage provider for the assignment PDF ("cloudinary" | "local"). Null on legacy rows (treated as local).
    */
-  assignmentPdfProvider       String?
+  assignmentPdfProvider          String?
   /**
    * Provider object key (Cloudinary public_id / local relative path / future R2 key).
    */
-  assignmentPdfKey            String?
+  assignmentPdfKey               String?
   /**
    * Provider URL (private asset URL — never sent to students).
    */
-  assignmentPdfUrl            String?
-  assignmentPdfMimeType       String?
-  assignmentInstructions      String?
-  selfEvaluationEnabled       Boolean                @default(true)
-  requiresStudentConfirmation Boolean                @default(false)
+  assignmentPdfUrl               String?
+  assignmentPdfMimeType          String?
+  assignmentInstructions         String?
+  selfEvaluationEnabled          Boolean                @default(true)
+  requiresStudentConfirmation    Boolean                @default(false)
   /**
    * When true (and global GEMINI_ASSESSMENT_ENABLED), students use in-app Gemini
    * instead of the external ChatGPT copy/paste flow for this assessment.
    */
-  geminiEvaluationEnabled     Boolean                @default(false)
+  geminiEvaluationEnabled        Boolean                @default(false)
   /**
    * Max successful Gemini evaluations per student for this assessment (default 2).
    */
-  geminiMaxEvaluationsPerStudent Int                 @default(2)
-  createdAt                   DateTime               @default(now())
-  updatedAt                   DateTime               @updatedAt
+  geminiMaxEvaluationsPerStudent Int                    @default(2)
+  createdAt                      DateTime               @default(now())
+  updatedAt                      DateTime               @updatedAt
 
   course          Course                     @relation(fields: [courseId], references: [id], onDelete: Cascade)
   lesson          Lesson?                    @relation(fields: [lessonId], references: [id], onDelete: Cascade)
@@ -1030,13 +1038,13 @@ model AssessmentSubmission {
   createdAt     DateTime                         @default(now())
   updatedAt     DateTime                         @updatedAt
 
-  assessment Assessment         @relation(fields: [assessmentId], references: [id], onDelete: Cascade)
-  course     Course             @relation(fields: [courseId], references: [id], onDelete: Cascade)
-  lesson     Lesson?            @relation(fields: [lessonId], references: [id], onDelete: Cascade)
-  student    User               @relation("StudentAssessmentSubmissions", fields: [studentId], references: [id], onDelete: Cascade)
-  enrollment Enrollment         @relation(fields: [enrollmentId], references: [id], onDelete: Cascade)
-  attempt    AssessmentAttempt? @relation(fields: [attemptId], references: [id], onDelete: SetNull)
-  reviewedBy User?              @relation("AssessmentSubmissionReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  assessment    Assessment               @relation(fields: [assessmentId], references: [id], onDelete: Cascade)
+  course        Course                   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  lesson        Lesson?                  @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  student       User                     @relation("StudentAssessmentSubmissions", fields: [studentId], references: [id], onDelete: Cascade)
+  enrollment    Enrollment               @relation(fields: [enrollmentId], references: [id], onDelete: Cascade)
+  attempt       AssessmentAttempt?       @relation(fields: [attemptId], references: [id], onDelete: SetNull)
+  reviewedBy    User?                    @relation("AssessmentSubmissionReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
   aiEvaluations AssessmentAiEvaluation[]
 
   @@unique([assessmentId, studentId])
@@ -1236,7 +1244,7 @@ model CourseReferralLink {
  * First-touch attribution within the referral window (default 30 days).
  */
 model ReferralAttribution {
-  id             String                     @id @default(cuid())
+  id             String                    @id @default(cuid())
   courseId       String
   referrerId     String
   linkId         String?
@@ -1246,15 +1254,15 @@ model ReferralAttribution {
    * Anonymous visitor key (cookie) before login/signup.
    */
   visitorKey     String?
-  source         ReferralAttributionSource  @default(LINK)
+  source         ReferralAttributionSource @default(LINK)
   expiresAt      DateTime
   consumedAt     DateTime?
-  createdAt      DateTime                   @default(now())
-  updatedAt      DateTime                   @updatedAt
+  createdAt      DateTime                  @default(now())
+  updatedAt      DateTime                  @updatedAt
 
-  course         Course          @relation(fields: [courseId], references: [id], onDelete: Cascade)
-  referrer       User            @relation("ReferralAttributionReferrer", fields: [referrerId], references: [id], onDelete: Cascade)
-  referredUser   User?           @relation("ReferralAttributionBuyer", fields: [referredUserId], references: [id], onDelete: SetNull)
+  course         Course              @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  referrer       User                @relation("ReferralAttributionReferrer", fields: [referrerId], references: [id], onDelete: Cascade)
+  referredUser   User?               @relation("ReferralAttributionBuyer", fields: [referredUserId], references: [id], onDelete: SetNull)
   paymentRequest PaymentRequest?
   commission     ReferralCommission?
 
@@ -1269,47 +1277,47 @@ model ReferralAttribution {
  * Immutable commission ledger entry (one per eligible approved payment).
  */
 model ReferralCommission {
-  id                   String                    @id @default(cuid())
-  referrerId           String
-  buyerId              String
-  courseId             String
-  paymentRequestId     String                    @unique
-  attributionId        String?                   @unique
-  enrollmentId         String?
+  id                  String                   @id @default(cuid())
+  referrerId          String
+  buyerId             String
+  courseId            String
+  paymentRequestId    String                   @unique
+  attributionId       String?                  @unique
+  enrollmentId        String?
   /**
    * Captured payment amount used as commission base.
    */
-  baseAmount           Decimal                   @db.Decimal(18, 6)
-  currency             String                    @default("JOD")
+  baseAmount          Decimal                  @db.Decimal(18, 6)
+  currency            String                   @default("JOD")
   /**
    * Rate applied at earn time (e.g. 0.15).
    */
-  rateApplied          Decimal                   @db.Decimal(8, 6)
+  rateApplied         Decimal                  @db.Decimal(8, 6)
   /**
    * Commission amount = baseAmount * rateApplied (precise Decimal).
    */
-  commissionAmount     Decimal                   @db.Decimal(18, 6)
+  commissionAmount    Decimal                  @db.Decimal(18, 6)
   /**
    * Remaining amount after partial reversals (starts equal to commissionAmount).
    */
-  remainingAmount      Decimal                   @db.Decimal(18, 6)
-  status               ReferralCommissionStatus  @default(PENDING)
-  availableAt          DateTime
-  paidAt               DateTime?
-  reversedAt           DateTime?
-  reverseReason        String?
-  withdrawalRequestId  String?
-  suspiciousFlag       Boolean                   @default(false)
-  suspiciousNote       String?
-  metadataJson         Json?
-  createdAt            DateTime                  @default(now())
-  updatedAt            DateTime                  @updatedAt
+  remainingAmount     Decimal                  @db.Decimal(18, 6)
+  status              ReferralCommissionStatus @default(PENDING)
+  availableAt         DateTime
+  paidAt              DateTime?
+  reversedAt          DateTime?
+  reverseReason       String?
+  withdrawalRequestId String?
+  suspiciousFlag      Boolean                  @default(false)
+  suspiciousNote      String?
+  metadataJson        Json?
+  createdAt           DateTime                 @default(now())
+  updatedAt           DateTime                 @updatedAt
 
-  referrer          User                      @relation("ReferralCommissionReferrer", fields: [referrerId], references: [id], onDelete: Cascade)
-  buyer             User                      @relation("ReferralCommissionBuyer", fields: [buyerId], references: [id], onDelete: Cascade)
-  course            Course                    @relation(fields: [courseId], references: [id], onDelete: Cascade)
-  paymentRequest    PaymentRequest            @relation(fields: [paymentRequestId], references: [id], onDelete: Cascade)
-  attribution       ReferralAttribution?      @relation(fields: [attributionId], references: [id], onDelete: SetNull)
+  referrer          User                       @relation("ReferralCommissionReferrer", fields: [referrerId], references: [id], onDelete: Cascade)
+  buyer             User                       @relation("ReferralCommissionBuyer", fields: [buyerId], references: [id], onDelete: Cascade)
+  course            Course                     @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  paymentRequest    PaymentRequest             @relation(fields: [paymentRequestId], references: [id], onDelete: Cascade)
+  attribution       ReferralAttribution?       @relation(fields: [attributionId], references: [id], onDelete: SetNull)
   withdrawalRequest ReferralWithdrawalRequest? @relation(fields: [withdrawalRequestId], references: [id], onDelete: SetNull)
   events            ReferralCommissionEvent[]
 
@@ -1320,15 +1328,15 @@ model ReferralCommission {
 }
 
 model ReferralCommissionEvent {
-  id           String                   @id @default(cuid())
+  id           String                    @id @default(cuid())
   commissionId String
   fromStatus   ReferralCommissionStatus?
   toStatus     ReferralCommissionStatus
-  amountDelta  Decimal?                 @db.Decimal(18, 6)
+  amountDelta  Decimal?                  @db.Decimal(18, 6)
   reason       String?
   actorId      String?
   metadataJson Json?
-  createdAt    DateTime                 @default(now())
+  createdAt    DateTime                  @default(now())
 
   commission ReferralCommission @relation(fields: [commissionId], references: [id], onDelete: Cascade)
 
@@ -1336,11 +1344,11 @@ model ReferralCommissionEvent {
 }
 
 model ReferralWithdrawalRequest {
-  id              String                    @id @default(cuid())
+  id              String                   @id @default(cuid())
   studentId       String
-  amount          Decimal                   @db.Decimal(18, 6)
-  currency        String                    @default("JOD")
-  status          ReferralWithdrawalStatus  @default(PENDING)
+  amount          Decimal                  @db.Decimal(18, 6)
+  currency        String                   @default("JOD")
+  status          ReferralWithdrawalStatus @default(PENDING)
   payoutMethod    String?
   payoutDetails   String?
   studentNote     String?
@@ -1350,8 +1358,8 @@ model ReferralWithdrawalRequest {
   reviewedAt      DateTime?
   paidAt          DateTime?
   payoutReference String?
-  createdAt       DateTime                  @default(now())
-  updatedAt       DateTime                  @updatedAt
+  createdAt       DateTime                 @default(now())
+  updatedAt       DateTime                 @updatedAt
 
   student     User                 @relation("ReferralWithdrawalStudent", fields: [studentId], references: [id], onDelete: Cascade)
   reviewedBy  User?                @relation("ReferralWithdrawalReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
@@ -1366,22 +1374,22 @@ model ReferralWithdrawalRequest {
  * Missing row => course is NOT eligible (explicit Super Admin opt-in required).
  */
 model CourseReferralConfig {
-  id                 String   @id @default(cuid())
-  courseId           String   @unique
-  isEligible         Boolean  @default(false)
+  id                String   @id @default(cuid())
+  courseId          String   @unique
+  isEligible        Boolean  @default(false)
   /**
    * Override rate 0–1 (e.g. 0.15). Null => use global default.
    */
-  commissionRate     Decimal? @db.Decimal(8, 6)
-/**
+  commissionRate    Decimal? @db.Decimal(8, 6)
+  /**
    * Required margin ceiling (0–1) before a course can be eligible.
    * Soft guard so referral rate cannot exceed remaining platform margin.
    * Instructor revenue shares are never modified by this program.
    */
-  maxCommissionRate  Decimal? @db.Decimal(8, 6)
-  updatedById        String?
-  createdAt          DateTime @default(now())
-  updatedAt          DateTime @updatedAt
+  maxCommissionRate Decimal? @db.Decimal(8, 6)
+  updatedById       String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
 
   course    Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
   updatedBy User?  @relation("CourseReferralConfigUpdater", fields: [updatedById], references: [id], onDelete: SetNull)
@@ -1429,14 +1437,14 @@ model CourseOwnerProfile {
   createdAt    DateTime          @default(now())
   updatedAt    DateTime          @updatedAt
 
-  user          User                       @relation("CourseOwnerUser", fields: [userId], references: [id], onDelete: Cascade)
-  promotedBy    User                       @relation("CourseOwnerPromotedBy", fields: [promotedById], references: [id], onDelete: Restrict)
-  assignments   CourseOwnerAssignment[]
-  agreements    CourseOwnerAgreement[]
-  links         CourseOwnerReferralLink[]
-  attributions  CourseOwnerAttribution[]
-  allocations   CourseOwnerAllocation[]
-  settlements   CourseOwnerSettlement[]
+  user         User                      @relation("CourseOwnerUser", fields: [userId], references: [id], onDelete: Cascade)
+  promotedBy   User                      @relation("CourseOwnerPromotedBy", fields: [promotedById], references: [id], onDelete: Restrict)
+  assignments  CourseOwnerAssignment[]
+  agreements   CourseOwnerAgreement[]
+  links        CourseOwnerReferralLink[]
+  attributions CourseOwnerAttribution[]
+  allocations  CourseOwnerAllocation[]
+  settlements  CourseOwnerSettlement[]
 }
 
 model CourseOwnerAssignment {
@@ -1471,9 +1479,9 @@ model CourseOwnerAgreement {
   supersededAt            DateTime?
   createdAt               DateTime  @default(now())
 
-  profile     CourseOwnerProfile       @relation(fields: [profileId], references: [id], onDelete: Cascade)
-  course      Course?                  @relation(fields: [courseId], references: [id], onDelete: Cascade)
-  createdBy   User                     @relation("CourseOwnerAgreementBy", fields: [createdById], references: [id], onDelete: Restrict)
+  profile     CourseOwnerProfile      @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  course      Course?                 @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  createdBy   User                    @relation("CourseOwnerAgreementBy", fields: [createdById], references: [id], onDelete: Restrict)
   allocations CourseOwnerAllocation[]
 
   @@index([profileId, courseId, effectiveFrom])
@@ -1518,43 +1526,43 @@ model CourseOwnerAttribution {
 }
 
 model CourseOwnerAllocation {
-  id                   String                     @id @default(cuid())
-  profileId            String
-  courseId             String
-  kind                 CourseOwnerAllocationKind
-  idempotencyKey       String                     @unique
-  paymentRequestId     String?
-  appleIapPurchaseId   String?
-  refundOfAllocationId String?
-  sourceChannel        CourseOwnerSourceChannel
-  paymentChannel       String
-  revenueAmount        Decimal                    @db.Decimal(12, 3)
-  currency             String                     @default("JOD")
-  companySourcedOwnerRate Decimal?                @db.Decimal(8, 6)
-  ownerSourcedOwnerRate   Decimal?                @db.Decimal(8, 6)
-  ownerRate            Decimal?                   @db.Decimal(8, 6)
-  companyRate          Decimal?                   @db.Decimal(8, 6)
-  ownerAmount          Decimal?                   @db.Decimal(12, 3)
-  companyAmount        Decimal?                   @db.Decimal(12, 3)
-  settledAmount        Decimal                    @default(0) @db.Decimal(12, 3)
-  earningsBasis        CourseOwnerEarningsBasis
-  proceedsVerified     Boolean                    @default(false)
-  agreementId          String?
-  attributionId        String?
-  ledgerStatus         CourseOwnerLedgerStatus
-  attributionReason    String
-  note                 String?
-  occurredAt           DateTime
-  createdAt            DateTime                   @default(now())
+  id                      String                    @id @default(cuid())
+  profileId               String
+  courseId                String
+  kind                    CourseOwnerAllocationKind
+  idempotencyKey          String                    @unique
+  paymentRequestId        String?
+  appleIapPurchaseId      String?
+  refundOfAllocationId    String?
+  sourceChannel           CourseOwnerSourceChannel
+  paymentChannel          String
+  revenueAmount           Decimal                   @db.Decimal(12, 3)
+  currency                String                    @default("JOD")
+  companySourcedOwnerRate Decimal?                  @db.Decimal(8, 6)
+  ownerSourcedOwnerRate   Decimal?                  @db.Decimal(8, 6)
+  ownerRate               Decimal?                  @db.Decimal(8, 6)
+  companyRate             Decimal?                  @db.Decimal(8, 6)
+  ownerAmount             Decimal?                  @db.Decimal(12, 3)
+  companyAmount           Decimal?                  @db.Decimal(12, 3)
+  settledAmount           Decimal                   @default(0) @db.Decimal(12, 3)
+  earningsBasis           CourseOwnerEarningsBasis
+  proceedsVerified        Boolean                   @default(false)
+  agreementId             String?
+  attributionId           String?
+  ledgerStatus            CourseOwnerLedgerStatus
+  attributionReason       String
+  note                    String?
+  occurredAt              DateTime
+  createdAt               DateTime                  @default(now())
 
-  profile    CourseOwnerProfile                 @relation(fields: [profileId], references: [id], onDelete: Restrict)
-  course     Course                             @relation(fields: [courseId], references: [id], onDelete: Restrict)
-  agreement  CourseOwnerAgreement?              @relation(fields: [agreementId], references: [id], onDelete: SetNull)
-  paymentRequest PaymentRequest?                @relation(fields: [paymentRequestId], references: [id], onDelete: Restrict)
-  applePurchase  AppleIapPurchase?              @relation(fields: [appleIapPurchaseId], references: [id], onDelete: Restrict)
-  refundOf   CourseOwnerAllocation?             @relation("AllocationRefund", fields: [refundOfAllocationId], references: [id], onDelete: Restrict)
-  refunds    CourseOwnerAllocation[]            @relation("AllocationRefund")
-  corrections CourseOwnerAttributionCorrection[]
+  profile         CourseOwnerProfile                 @relation(fields: [profileId], references: [id], onDelete: Restrict)
+  course          Course                             @relation(fields: [courseId], references: [id], onDelete: Restrict)
+  agreement       CourseOwnerAgreement?              @relation(fields: [agreementId], references: [id], onDelete: SetNull)
+  paymentRequest  PaymentRequest?                    @relation(fields: [paymentRequestId], references: [id], onDelete: Restrict)
+  applePurchase   AppleIapPurchase?                  @relation(fields: [appleIapPurchaseId], references: [id], onDelete: Restrict)
+  refundOf        CourseOwnerAllocation?             @relation("AllocationRefund", fields: [refundOfAllocationId], references: [id], onDelete: Restrict)
+  refunds         CourseOwnerAllocation[]            @relation("AllocationRefund")
+  corrections     CourseOwnerAttributionCorrection[]
   settlementLines CourseOwnerSettlementLine[]
 
   @@index([profileId, courseId, occurredAt])
@@ -1592,8 +1600,8 @@ model CourseOwnerSettlement {
   recordedById String
   createdAt    DateTime @default(now())
 
-  profile    CourseOwnerProfile        @relation(fields: [profileId], references: [id], onDelete: Restrict)
-  recordedBy User                      @relation("CourseOwnerSettlementBy", fields: [recordedById], references: [id], onDelete: Restrict)
+  profile    CourseOwnerProfile          @relation(fields: [profileId], references: [id], onDelete: Restrict)
+  recordedBy User                        @relation("CourseOwnerSettlementBy", fields: [recordedById], references: [id], onDelete: Restrict)
   lines      CourseOwnerSettlementLine[]
 
   @@index([profileId, createdAt])
@@ -1610,4 +1618,363 @@ model CourseOwnerSettlementLine {
 
   @@index([settlementId])
   @@index([allocationId])
+}
+
+// ───────────────────────── Learning Intelligence ─────────────────────────
+// Telemetry: browser-observed playback is stored separately from academic
+// completion (LessonProgress). Nothing here is ever derived from completion.
+
+enum LearningEventSource {
+  BROWSER
+  SERVER
+  ADMIN
+}
+
+model PlaybackSession {
+  id              String   @id @default(cuid())
+  studentId       String
+  courseId        String
+  lessonId        String
+  enrollmentId    String
+  clientSessionId String
+  videoId         String
+  durationSeconds Int
+  startedAt       DateTime @default(now())
+  lastEventAt     DateTime @default(now())
+  lastSeq         Int      @default(-1)
+  lastPosition    Float    @default(0)
+  endedObserved   Boolean  @default(false)
+  userAgentClass  String?
+
+  student    User              @relation("PlaybackSessionStudent", fields: [studentId], references: [id], onDelete: Cascade)
+  lesson     Lesson            @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  enrollment Enrollment        @relation(fields: [enrollmentId], references: [id], onDelete: Cascade)
+  segments   PlaybackSegment[]
+
+  @@unique([studentId, clientSessionId])
+  @@index([studentId, lessonId])
+  @@index([courseId, lastEventAt])
+}
+
+/// One continuous observed stretch of content playback within a session.
+model PlaybackSegment {
+  id               String   @id @default(cuid())
+  sessionId        String
+  studentId        String
+  lessonId         String
+  clientSegmentId  String
+  startSeconds     Float
+  endSeconds       Float
+  playbackRate     Float    @default(1)
+  wallClockSeconds Float
+  hidden           Boolean  @default(false)
+  suspicious       Boolean  @default(false)
+  suspiciousReason String?
+  createdAt        DateTime @default(now())
+
+  session PlaybackSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@unique([sessionId, clientSegmentId])
+  @@index([studentId, lessonId])
+}
+
+/// Append-only activity log (playback control events + server learning actions).
+model LearningEvent {
+  id              String              @id @default(cuid())
+  studentId       String
+  courseId        String?
+  lessonId        String?
+  sessionId       String?
+  type            String
+  source          LearningEventSource @default(BROWSER)
+  clientEventId   String?
+  seq             Int?
+  positionSeconds Float?
+  prevPosition    Float?
+  playbackRate    Float?
+  visibility      String?
+  clientTs        DateTime?
+  receivedAt      DateTime            @default(now())
+  metadata        Json?
+  actorId         String?
+
+  student User @relation("LearningEventStudent", fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@unique([studentId, clientEventId])
+  @@index([studentId, receivedAt])
+  @@index([studentId, courseId, receivedAt])
+  @@index([receivedAt])
+}
+
+/// Deferred aggregate per student+lesson, recomputed from segments (dirty flag).
+model LessonPlaybackSummary {
+  id                      String    @id @default(cuid())
+  studentId               String
+  courseId                String
+  lessonId                String
+  durationSeconds         Int
+  uniqueCoveredSeconds    Float     @default(0)
+  coveragePercent         Float     @default(0)
+  observedPlaybackSeconds Float     @default(0)
+  activePlaybackSeconds   Float     @default(0)
+  replaySeconds           Float     @default(0)
+  hiddenPlaybackSeconds   Float     @default(0)
+  sessionsCount           Int       @default(0)
+  seeksForward            Int       @default(0)
+  seeksBackward           Int       @default(0)
+  maxPlaybackRate         Float     @default(1)
+  suspiciousSegments      Int       @default(0)
+  coveredJson             Json?
+  firstActivityAt         DateTime?
+  lastActivityAt          DateTime?
+  dirty                   Boolean   @default(true)
+  computedAt              DateTime?
+
+  @@unique([studentId, lessonId])
+  @@index([studentId, courseId])
+  @@index([dirty])
+}
+
+// ───────────────────────── Practical assignments ─────────────────────────
+
+enum PracticalAssignmentStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+enum PracticalResourceKind {
+  STUDENT_TASK
+  MODEL_ANSWER
+}
+
+enum PracticalSubmissionStatus {
+  UPLOADED
+  QUEUED
+  EVALUATING
+  PASSED
+  REVISION_REQUIRED
+  PROCESSING_FAILED
+  MANUAL_REVIEW_REQUIRED
+}
+
+enum EvaluationJobStatus {
+  QUEUED
+  RUNNING
+  SUCCEEDED
+  FAILED
+}
+
+model PracticalAssignment {
+  id                    String                    @id @default(cuid())
+  courseId              String
+  lessonId              String
+  title                 String
+  instructions          String
+  status                PracticalAssignmentStatus @default(DRAFT)
+  isRequired            Boolean                   @default(true)
+  aiEnabled             Boolean                   @default(true)
+  /// Pass when score > passThreshold (owner rule: > 80).
+  passThreshold         Int                       @default(80)
+  allowedFormats        String[]                  @default(["pdf", "docx", "txt"])
+  maxFileBytes          Int                       @default(10485760)
+  maxAttempts           Int?
+  allowTextResponse     Boolean                   @default(false)
+  qualificationRelevant Boolean                   @default(true)
+  /// PRIVATE — never serialized to students.
+  modelAnswerText       String?
+  /// PRIVATE evaluator guidance.
+  evaluatorNotes        String?
+  sortOrder             Int                       @default(0)
+  publishedVersionId    String?
+  createdById           String?
+  createdAt             DateTime                  @default(now())
+  updatedAt             DateTime                  @updatedAt
+
+  course      Course                        @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  lesson      Lesson                        @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  criteria    PracticalRubricCriterion[]
+  resources   PracticalAssignmentResource[]
+  versions    PracticalAssignmentVersion[]
+  submissions PracticalSubmission[]
+
+  @@index([courseId, status])
+  @@index([lessonId, status])
+}
+
+model PracticalRubricCriterion {
+  id           String @id @default(cuid())
+  assignmentId String
+  key          String
+  title        String
+  description  String @default("")
+  satisfactory String @default("")
+  maxPoints    Int
+  sortOrder    Int    @default(0)
+
+  assignment PracticalAssignment @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+
+  @@unique([assignmentId, key])
+  @@index([assignmentId, sortOrder])
+}
+
+model PracticalAssignmentResource {
+  id               String                @id @default(cuid())
+  assignmentId     String
+  kind             PracticalResourceKind
+  provider         String
+  key              String
+  originalFileName String
+  mimeType         String
+  size             Int
+  sha256           String
+  /// Extracted text cache for MODEL_ANSWER documents (private).
+  extractedText    String?
+  isActive         Boolean               @default(true)
+  uploadedById     String?
+  createdAt        DateTime              @default(now())
+
+  assignment PracticalAssignment @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+
+  @@index([assignmentId, kind, isActive])
+}
+
+/// Immutable snapshot used to grade; rubric edits never rewrite history.
+model PracticalAssignmentVersion {
+  id              String   @id @default(cuid())
+  assignmentId    String
+  version         Int
+  instructions    String
+  modelAnswerText String
+  evaluatorNotes  String?
+  rubricJson      Json
+  passThreshold   Int
+  createdById     String?
+  createdAt       DateTime @default(now())
+
+  assignment  PracticalAssignment   @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+  submissions PracticalSubmission[]
+
+  @@unique([assignmentId, version])
+}
+
+model PracticalSubmission {
+  id               String                    @id @default(cuid())
+  assignmentId     String
+  versionId        String
+  studentId        String
+  courseId         String
+  attemptNo        Int
+  status           PracticalSubmissionStatus @default(UPLOADED)
+  provider         String?
+  key              String?
+  originalFileName String?
+  mimeType         String?
+  size             Int?
+  textResponse     String?
+  extractedText    String?
+  contentHash      String
+  finalScore       Int?
+  createdAt        DateTime                  @default(now())
+  updatedAt        DateTime                  @updatedAt
+
+  assignment  PracticalAssignment        @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+  version     PracticalAssignmentVersion @relation(fields: [versionId], references: [id], onDelete: Restrict)
+  student     User                       @relation("PracticalSubmissionStudent", fields: [studentId], references: [id], onDelete: Cascade)
+  job         EvaluationJob?
+  evaluations PracticalEvaluation[]
+  reviews     PracticalReview[]
+
+  @@unique([assignmentId, studentId, attemptNo])
+  @@index([studentId, courseId])
+  @@index([assignmentId, status])
+  @@index([assignmentId, studentId, contentHash])
+}
+
+model EvaluationJob {
+  id           String              @id @default(cuid())
+  submissionId String              @unique
+  status       EvaluationJobStatus @default(QUEUED)
+  attempts     Int                 @default(0)
+  maxAttempts  Int                 @default(4)
+  runAfter     DateTime            @default(now())
+  lockedAt     DateTime?
+  lockedBy     String?
+  lastError    String?
+  createdAt    DateTime            @default(now())
+  updatedAt    DateTime            @updatedAt
+
+  submission PracticalSubmission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+
+  @@index([status, runAfter])
+}
+
+model PracticalEvaluation {
+  id                String   @id @default(cuid())
+  submissionId      String
+  provider          String
+  model             String
+  evaluatorVersion  String
+  isMock            Boolean  @default(false)
+  totalScore        Int
+  passed            Boolean
+  needsManualReview Boolean  @default(false)
+  resultJson        Json
+  inputTokens       Int?
+  outputTokens      Int?
+  costMicroUsd      Int?
+  durationMs        Int?
+  createdAt         DateTime @default(now())
+
+  submission PracticalSubmission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+
+  @@index([submissionId, createdAt])
+  @@index([createdAt])
+}
+
+model PracticalReview {
+  id            String                    @id @default(cuid())
+  submissionId  String
+  reviewerId    String
+  previousScore Int?
+  newScore      Int
+  newStatus     PracticalSubmissionStatus
+  reason        String
+  createdAt     DateTime                  @default(now())
+
+  submission PracticalSubmission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+
+  @@index([submissionId])
+}
+
+// ───────────────────────── Qualification ─────────────────────────
+
+model CourseQualificationPolicy {
+  id                         String   @id @default(cuid())
+  courseId                   String   @unique
+  enabled                    Boolean  @default(false)
+  requireAllRequiredTasks    Boolean  @default(true)
+  requireLessonQuizzesPassed Boolean  @default(false)
+  requireFinalAssessment     Boolean  @default(false)
+  minAverageScore            Int?
+  notes                      String?
+  updatedById                String?
+  updatedAt                  DateTime @updatedAt
+  createdAt                  DateTime @default(now())
+
+  course Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
+}
+
+/// Audited manual qualification decision; derived state is computed live.
+model QualificationDecision {
+  id         String   @id @default(cuid())
+  studentId  String
+  courseId   String
+  status     String
+  reason     String
+  evidence   Json?
+  reviewerId String
+  createdAt  DateTime @default(now())
+
+  @@index([studentId, courseId, createdAt])
 }

@@ -1,3 +1,4 @@
+import { recordServerLearningEvent } from "../services/learningTelemetry.service.js";
 import type { Request, Response } from "express";
 import {
   CourseStatus,
@@ -616,6 +617,7 @@ export async function postStudentLessonProgress(
     where: { id: enrollment.id },
   });
 
+  await recordServerLearningEvent({ studentId, type: "LESSON_OPENED", courseId: lesson.courseId, lessonId: lesson.id, metadata: { via: "progress-endpoint" } });
   res.status(200).json({
     success: true,
     data: {
@@ -707,6 +709,7 @@ export async function postStudentLessonComplete(
     where: { id: enrollment.id },
   });
 
+  await recordServerLearningEvent({ studentId, type: "LESSON_COMPLETED", courseId: lesson.courseId, lessonId: lesson.id });
   res.status(200).json({
     success: true,
     data: {

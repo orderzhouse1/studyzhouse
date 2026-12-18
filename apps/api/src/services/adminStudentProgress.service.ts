@@ -1,3 +1,4 @@
+import { recordServerLearningEvent } from "./learningTelemetry.service.js";
 import {
   AssessmentScope,
   EnrollmentStatus,
@@ -322,6 +323,7 @@ export async function completeRemainingLessonsForEnrollment(
     enrollment.courseId,
   );
 
+  await recordServerLearningEvent({ studentId, type: "ADMIN_LESSONS_BULK_COMPLETED", courseId: enrollment.courseId, actorId: actor.userId, source: "ADMIN", metadata: { reason, count: toComplete.length } });
   await writeAuditLog({
     actorId: actor.userId,
     action: "STUDENT_COURSE_LESSONS_BULK_COMPLETED",
@@ -414,6 +416,7 @@ export async function markLessonCompleteAdmin(
     enrollment.courseId,
   );
 
+  await recordServerLearningEvent({ studentId, type: "ADMIN_LESSON_COMPLETED", courseId: enrollment.courseId, lessonId, actorId: actor.userId, source: "ADMIN", metadata: { reason } });
   await writeAuditLog({
     actorId: actor.userId,
     action: "STUDENT_LESSON_MARKED_COMPLETE",
@@ -476,6 +479,7 @@ export async function revertAdminLessonCompletion(
     enrollment.courseId,
   );
 
+  await recordServerLearningEvent({ studentId, type: "ADMIN_LESSON_COMPLETION_REVERTED", courseId: enrollment.courseId, lessonId, actorId: actor.userId, source: "ADMIN", metadata: { reason } });
   await writeAuditLog({
     actorId: actor.userId,
     action: "STUDENT_ADMIN_LESSON_COMPLETION_REVERTED",
