@@ -1,5 +1,6 @@
 import type { LucideIcon } from "lucide-react";
 import {
+  Activity,
   Award,
   BarChart3,
   Bell,
@@ -13,6 +14,7 @@ import {
   LayoutDashboard,
   ScrollText,
   Settings,
+  Sparkles,
   Shield,
   Star,
   Users,
@@ -104,6 +106,20 @@ export const ADMIN_SUB_NAV: WorkspaceNavItem[] = [
     match: (p) =>
       startsWith(p, adminRoot, "students") &&
       p !== `${adminRoot}/students/deleted`,
+  },
+  {
+    id: "student-tracking",
+    label: "مركز متابعة الطلاب",
+    href: `${adminRoot}/student-tracking`,
+    icon: Activity,
+    match: (p) => startsWith(p, adminRoot, "student-tracking"),
+  },
+  {
+    id: "practical-assignments",
+    label: "المهام العملية",
+    href: `${adminRoot}/practical-assignments`,
+    icon: Sparkles,
+    match: (p) => startsWith(p, adminRoot, "practical-assignments"),
   },
   {
     id: "course-owners",
@@ -247,6 +263,20 @@ export const SUPER_ADMIN_SUB_NAV: WorkspaceNavItem[] = [
     href: `${superRoot}/course-owners`,
     icon: HandCoins,
     match: (p) => startsWith(p, superRoot, "course-owners"),
+  },
+  {
+    id: "student-tracking",
+    label: "مركز متابعة الطلاب",
+    href: `${superRoot}/student-tracking`,
+    icon: Activity,
+    match: (p) => startsWith(p, superRoot, "student-tracking"),
+  },
+  {
+    id: "practical-assignments",
+    label: "المهام العملية",
+    href: `${superRoot}/practical-assignments`,
+    icon: Sparkles,
+    match: (p) => startsWith(p, superRoot, "practical-assignments"),
   },
   {
     id: "assessment-results",

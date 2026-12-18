@@ -18,6 +18,7 @@ import { CourseCertificateCard } from "@/components/learn/course-certificate-car
 import { CourseFinalAssignmentCard } from "@/components/learn/course-final-assignment-card";
 import { CourseFinalAssessmentSidebarEntry } from "@/components/learn/course-final-assessment-sidebar-entry";
 import { ReferralShareCard } from "@/components/student/referral-share-card";
+import { LessonPracticalAssignments } from "@/components/learn/lesson-practical-assignments";
 import { LearnAssessmentsPanel } from "@/components/learn/learn-assessments-panel";
 import { LearnNotesPanel } from "@/components/learn/learn-notes-panel";
 import { LearnYoutubePlayer } from "@/components/learn/learn-youtube-player";
@@ -412,6 +413,7 @@ export function LearnCourseClient({
                   videoId={vid}
                   title={d.currentLesson.title}
                   startSeconds={videoStartSeconds}
+                  lessonId={d.currentLesson.id}
                 />
               ) : (
                 <div className="mx-auto flex aspect-video w-full max-w-2xl flex-col items-center justify-center gap-2 rounded-lg bg-muted/40 px-4 text-center">
@@ -534,6 +536,8 @@ export function LearnCourseClient({
                 </div>
               </div>
             </div>
+
+            <LessonPracticalAssignments lessonId={d.currentLesson.id} />
 
             <LearnAssessmentsPanel
               courseId={d.course.id}

@@ -8,7 +8,7 @@
     "start": "next start",
     "lint": "tsc --noEmit",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test src/lib/student-assessment-ui.test.ts src/lib/admin-assessment-ui.test.ts src/lib/certificate-ui.test.ts src/lib/course-owner-rates.test.ts src/lib/course-owner-dashboard-ui.test.ts"
+    "test": "tsx --test src/lib/student-assessment-ui.test.ts src/lib/admin-assessment-ui.test.ts src/lib/certificate-ui.test.ts src/lib/course-owner-rates.test.ts src/lib/course-owner-dashboard-ui.test.ts src/lib/playback-tracker.test.ts"
   },
   "dependencies": {
     "@hookform/resolvers": "^5.0.1",
