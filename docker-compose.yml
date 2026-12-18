@@ -24,9 +24,31 @@ services:
     restart: unless-stopped
     ports:
       - "3011:4000"
+    volumes:
+      # User uploads live on the host so container recreation cannot delete them.
+      - type: bind
+        source: /srv/studyzhouse/uploads
+        target: /app/apps/api/uploads
+        bind:
+          create_host_path: false
+      - type: bind
+        source: /srv/studyzhouse/assessment-assignments
+        target: /app/apps/api/private/assessment-assignments
+        bind:
+          create_host_path: false
+      # Private practical-assignment files (task files, private model answers, student submissions)
+      # when UPLOAD_PROVIDER=local or as fallback; never served statically.
+      - type: bind
+        source: /srv/studyzhouse/private-practical
+        target: /app/apps/api/private/practical
+        bind:
+          create_host_path: false
     env_file:
       - .env
     environment:
       - NODE_ENV=production
       - API_PORT=4000
       - CLIENT_ORIGIN=https://studyzhouse.com
+      - PRIVATE_STORAGE_DIR=/app/apps/api/private/practical
+      # Start of detailed playback telemetry (UTC); earlier activity is shown as historical.
+      - LEARNING_TELEMETRY_EPOCH=2026-12-18T17:30:00Z
