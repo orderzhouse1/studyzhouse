@@ -51,4 +51,4 @@ services:
       - CLIENT_ORIGIN=https://studyzhouse.com
       - PRIVATE_STORAGE_DIR=/app/apps/api/private/practical
       # Start of detailed playback telemetry (UTC); earlier activity is shown as historical.
-      - LEARNING_TELEMETRY_EPOCH=2026-12-18T17:30:00Z
+      - LEARNING_TELEMETRY_EPOCH=2026-12-18T17:08:39Z
