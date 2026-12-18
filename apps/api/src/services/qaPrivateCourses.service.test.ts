@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { studentCanAccessCourse, studentCourseWhere } from "./qaPrivateCourses.js";
+import { studentCanAccessCourse, studentCourseWhere } from "../lib/qaPrivateCourses.js";
 
 describe("QA private courses", () => {
   afterEach(() => {
