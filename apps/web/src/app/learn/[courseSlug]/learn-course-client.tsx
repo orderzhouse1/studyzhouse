@@ -18,7 +18,7 @@ import { CourseCertificateCard } from "@/components/learn/course-certificate-car
 import { CourseFinalAssignmentCard } from "@/components/learn/course-final-assignment-card";
 import { CourseFinalAssessmentSidebarEntry } from "@/components/learn/course-final-assessment-sidebar-entry";
 import { ReferralShareCard } from "@/components/student/referral-share-card";
-import { LessonPracticalAssignments } from "@/components/learn/lesson-practical-assignments";
+import { LearningTrackingNotice, LessonPracticalAssignments } from "@/components/learn/lesson-practical-assignments";
 import { LearnAssessmentsPanel } from "@/components/learn/learn-assessments-panel";
 import { LearnNotesPanel } from "@/components/learn/learn-notes-panel";
 import { LearnYoutubePlayer } from "@/components/learn/learn-youtube-player";
@@ -537,7 +537,8 @@ export function LearnCourseClient({
               </div>
             </div>
 
-            <LessonPracticalAssignments lessonId={d.currentLesson.id} />
+            <LessonPracticalAssignments lessonId={d.currentLesson.id} courseId={d.course.id} />
+            <LearningTrackingNotice />
 
             <LearnAssessmentsPanel
               courseId={d.course.id}

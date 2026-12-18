@@ -59,10 +59,60 @@ function detectFormat(buf: Buffer, ext: string): SupportedDocFormat | null {
     const head = buf.subarray(0, Math.min(buf.length, 64 * 1024)).toString("latin1");
     if (ext !== "docx") return null;
     if (head.includes("vbaProject.bin")) return null;
+    const zip = inspectZip(buf);
+    if (!zip || !zip.names.has("word/document.xml") || [...zip.names].some((n) => /vbaProject\.bin$|\.bin$/i.test(n) && /vba/i.test(n))) return null;
+    if (zip.entries > MAX_ZIP_ENTRIES || zip.uncompressed > MAX_ZIP_UNCOMPRESSED || zip.uncompressed > buf.length * MAX_ZIP_RATIO) {
+      throw new AppError("FILE_TOO_COMPLEX", "الملف معقّد أو مضغوط بشكل غير طبيعي ولا يمكن معالجته. احفظه من جديد كملف DOCX عادي.", 400);
+    }
     return "docx";
   }
   if (ext === "txt" && looksLikeUtf8Text(buf)) return "txt";
   return null;
+}
+
+export const MAX_ZIP_ENTRIES = 2_000;
+export const MAX_ZIP_UNCOMPRESSED = 60 * 1024 * 1024;
+export const MAX_ZIP_RATIO = 120;
+export const MAX_PDF_PAGES = 150;
+export const EXTRACTION_TIMEOUT_MS = 20_000;
+
+/**
+ * Reads the ZIP central directory (without decompressing anything) to bound the work a
+ * DOCX parser would do: entry count and declared uncompressed size (zip-bomb guard).
+ */
+export function inspectZip(buf: Buffer): { entries: number; uncompressed: number; names: Set<string> } | null {
+  const min = Math.max(0, buf.length - 65_557);
+  let eocd = -1;
+  for (let i = buf.length - 22; i >= min; i--) {
+    if (buf.readUInt32LE(i) === 0x06054b50) {
+      eocd = i;
+      break;
+    }
+  }
+  if (eocd < 0) return null;
+  const count = buf.readUInt16LE(eocd + 10);
+  let off = buf.readUInt32LE(eocd + 16);
+  let uncompressed = 0;
+  const names = new Set<string>();
+  for (let n = 0; n < count; n++) {
+    if (off + 46 > buf.length || buf.readUInt32LE(off) !== 0x02014b50) return null;
+    const size = buf.readUInt32LE(off + 24);
+    const nameLen = buf.readUInt16LE(off + 28);
+    const extraLen = buf.readUInt16LE(off + 30);
+    const commentLen = buf.readUInt16LE(off + 32);
+    if (size === 0xffffffff) return { entries: count, uncompressed: Number.MAX_SAFE_INTEGER, names }; // zip64: refuse
+    uncompressed += size;
+    names.add(buf.subarray(off + 46, off + 46 + nameLen).toString("utf8"));
+    off += 46 + nameLen + extraLen + commentLen;
+  }
+  return { entries: count, uncompressed, names };
+}
+
+function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const t = setTimeout(() => reject(new AppError("EXTRACTION_TIMEOUT", "استغرقت قراءة الملف وقتاً طويلاً. ارفع نسخة أبسط من الملف.", 400)), ms);
+    p.then((v) => { clearTimeout(t); resolve(v); }, (e) => { clearTimeout(t); reject(e); });
+  });
 }
 
 function looksLikeUtf8Text(buf: Buffer): boolean {
@@ -85,6 +135,7 @@ export async function extractDocumentText(doc: { buffer: Buffer; format: Support
   let text = "";
   let pages = 0;
   try {
+    await withTimeout((async () => {
     if (doc.format === "txt") {
       text = doc.buffer.toString("utf8");
     } else if (doc.format === "docx") {
@@ -93,12 +144,17 @@ export async function extractDocumentText(doc: { buffer: Buffer; format: Support
       text = r.value;
     } else {
       const { getDocumentProxy, extractText } = await import("unpdf");
-      const pdf = await getDocumentProxy(new Uint8Array(doc.buffer));
+      const pdf = await getDocumentProxy(new Uint8Array(doc.buffer), { isEvalSupported: false, disableFontFace: true } as never);
       pages = pdf.numPages;
+      if (pages > MAX_PDF_PAGES) {
+        throw new AppError("FILE_TOO_COMPLEX", `عدد صفحات الملف يتجاوز الحد المسموح (${MAX_PDF_PAGES} صفحة).`, 400);
+      }
       const r = await extractText(pdf, { mergePages: true });
       text = Array.isArray(r.text) ? r.text.join("\n") : r.text;
     }
+    })(), EXTRACTION_TIMEOUT_MS);
   } catch (e) {
+    if (e instanceof AppError) throw e;
     const msg = e instanceof Error ? e.message : String(e);
     if (/password/i.test(msg)) {
       throw new AppError("PROTECTED_FILE", "الملف محمي بكلمة مرور ولا يمكن قراءته. ارفع نسخة غير محمية.", 400);

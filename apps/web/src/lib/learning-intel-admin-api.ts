@@ -138,6 +138,7 @@ export const trackingApi = {
   timeline: (id: string, q: URLSearchParams) => get<{ items: TimelineItem[]; nextBefore: string | null }>(`/students/${id}/timeline?${q}`),
   logAccess: (id: string, kind: "print" | "view", courseId?: string | null) => send(`POST`, `/students/${id}/report-access`, { kind, courseId: courseId ?? null }),
   csvUrl: (id: string, q: URLSearchParams) => `/api/v1${B}/students/${id}/report.csv?${q}`,
+  pdfUrl: (id: string, courseId?: string | null) => `/api/v1${B}/students/${id}/report.pdf${courseId ? `?courseId=${encodeURIComponent(courseId)}` : ""}`,
   decide: (id: string, courseId: string, body: { status: string; reason: string }) => send<Qualification>("POST", `/students/${id}/courses/${courseId}/qualification-decision`, body),
 };
 

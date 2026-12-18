@@ -41,7 +41,12 @@ export function createApp(): Express {
   );
 
   // 28mb supports ~20MB base64 assessment submission attachments
-  app.use(express.json({ limit: "28mb" }));
+  // Small JSON limit for high-frequency telemetry; uploads (base64 data URLs) keep the larger limit.
+  const telemetryJson = express.json({ limit: "256kb" });
+  const defaultJson = express.json({ limit: "28mb" });
+  app.use((req, res, next) =>
+    (req.path.startsWith("/api/v1/student/telemetry/") ? telemetryJson : defaultJson)(req, res, next),
+  );
   app.use(cookieParser());
 
   // Receipts and student submissions are private: served only by authenticated routes.

@@ -21,10 +21,12 @@ import { CONTENT_WRITING_RUBRIC_TEMPLATES } from "../lib/practicalScoring.js";
 import { prisma } from "../lib/prisma.js";
 import { asyncHandler } from "../middlewares/asyncHandler.js";
 import { writeAuditLog } from "../services/audit.service.js";
+import { assertStudentEnrollmentForPublishedCourse } from "../services/studentLearning.service.js";
 import { ingestTelemetryBatch, recordServerLearningEvent } from "../services/learningTelemetry.service.js";
 import * as practical from "../services/practicalAssignment.service.js";
 import * as qualification from "../services/qualification.service.js";
 import * as tracking from "../services/studentTracking.service.js";
+import { buildTrackingReportPdf } from "../services/trackingReportPdf.service.js";
 import { validateBody } from "../validators/validate.js";
 
 const userKey = (req: Request) => req.auth?.userId ?? req.ip ?? "anonymous";
@@ -33,7 +35,7 @@ const limiter = (windowMs: number, max: number, code: string, message: string) =
 
 /** ~1 batch / 5s per tab is normal; allow multiple tabs/devices with headroom. */
 const telemetryLimiter = limiter(60_000, 60, "TELEMETRY_RATE_LIMIT", "طلبات تتبع كثيرة.");
-const submissionLimiter = limiter(60 * 60_000, 12, "SUBMISSION_RATE_LIMIT", "محاولات رفع كثيرة. حاول بعد قليل.");
+const submissionLimiter = limiter(60 * 60_000, Number(process.env.PRACTICAL_SUBMISSION_HOURLY_LIMIT) || 12, "SUBMISSION_RATE_LIMIT", "محاولات رفع كثيرة. حاول بعد قليل.");
 const previewLimiter = limiter(15 * 60_000, 10, "PREVIEW_RATE_LIMIT", "طلبات معاينة كثيرة. حاول بعد قليل.");
 const exportLimiter = limiter(15 * 60_000, 20, "EXPORT_RATE_LIMIT", "طلبات تصدير كثيرة.");
 
@@ -69,6 +71,27 @@ studentLearningIntelRouter.post(
 studentLearningIntelRouter.get(
   "/lessons/:lessonId/practical-assignments",
   asyncHandler(async (req, res) => ok(res, { items: await practical.listLessonAssignmentsForStudent(uid(req), p(req, "lessonId")) })),
+);
+
+studentLearningIntelRouter.get(
+  "/courses/:courseId/qualification",
+  asyncHandler(async (req, res) => {
+    const studentId = uid(req);
+    const courseId = p(req, "courseId");
+    await assertStudentEnrollmentForPublishedCourse(studentId, courseId);
+    const q = await qualification.getQualification(studentId, courseId);
+    // Student-safe subset: no reviewer identity, no evaluator internals.
+    ok(res, {
+      status: q.status,
+      enabled: !!q.policy?.enabled,
+      requirements: q.policy,
+      tasks: q.tasks.map((t) => ({ title: t.title, required: t.isRequired, lessonTitle: t.lessonTitle, passed: t.passed, attempts: t.attempts, bestScore: t.bestScore })),
+      missingRequired: q.missingRequired,
+      failedRequired: q.failedRequired,
+      finalAssessment: q.finalAssessment,
+      decision: q.latestDecision ? { status: q.latestDecision.status, reason: q.latestDecision.reason, at: q.latestDecision.createdAt } : null,
+    });
+  }),
 );
 
 studentLearningIntelRouter.get(
@@ -152,6 +175,21 @@ adminLearningIntelRouter.get(
     res.setHeader("Content-Disposition", contentDisposition(`learning-report-${studentId}.csv`));
     res.setHeader("Cache-Control", "private, no-store");
     res.send(tracking.timelineToCsv(items, { generatedAt: new Date(), studentId, epoch: tracking.telemetryEpoch() }));
+  }),
+);
+
+adminLearningIntelRouter.get(
+  "/students/:studentId/report.pdf",
+  exportLimiter,
+  asyncHandler(async (req, res) => {
+    const studentId = p(req, "studentId");
+    const courseId = z.string().max(64).optional().parse(typeof req.query.courseId === "string" && req.query.courseId ? req.query.courseId : undefined);
+    const out = await buildTrackingReportPdf({ studentId, courseId: courseId ?? null, generatedBy: uid(req) });
+    await writeAuditLog({ actorId: uid(req), action: "STUDENT_TRACKING_REPORT_EXPORTED", entityType: "User", entityId: studentId, metadata: { format: "pdf", courseId: courseId ?? null, courses: out.courses, lessons: out.lessons, bytes: out.buffer.length }, req });
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader("Content-Disposition", contentDisposition(`learning-report-${studentId}.pdf`));
+    res.setHeader("Cache-Control", "private, no-store");
+    res.send(out.buffer);
   }),
 );
 

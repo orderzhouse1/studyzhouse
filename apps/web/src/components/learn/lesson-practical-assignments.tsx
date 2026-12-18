@@ -75,7 +75,61 @@ function readAsDataUrl(file: File): Promise<string> {
 
 const fmtSize = (b: number) => (b > 1024 * 1024 ? `${(b / 1024 / 1024).toFixed(1)} م.ب` : `${Math.max(1, Math.round(b / 1024))} ك.ب`);
 
-export function LessonPracticalAssignments({ lessonId }: { lessonId: string }) {
+type StudentQualification = {
+  status: string;
+  enabled: boolean;
+  tasks: { title: string; required: boolean; passed: boolean; attempts: number; bestScore: number | null }[];
+  missingRequired: string[];
+  failedRequired: string[];
+};
+
+const QUAL_LABEL: Record<string, { text: string; tone: string }> = {
+  QUALIFIED: { text: "مؤهَّل", tone: "border-emerald-300 bg-emerald-50 text-emerald-800" },
+  REQUIREMENTS_MET: { text: "استوفيت متطلبات التأهيل — بانتظار اعتماد الإدارة", tone: "border-emerald-300 bg-emerald-50 text-emerald-800" },
+  IN_PROGRESS: { text: "قيد التقدّم", tone: "border-sky-200 bg-sky-50 text-sky-800" },
+  NOT_STARTED: { text: "لم تبدأ متطلبات التأهيل بعد", tone: "border-border bg-muted/40 text-muted-foreground" },
+  REVISION_REQUIRED: { text: "مهام تحتاج إلى تعديل", tone: "border-amber-300 bg-amber-50 text-amber-900" },
+  MANUAL_REVIEW_REQUIRED: { text: "بانتظار مراجعة بشرية", tone: "border-amber-300 bg-amber-50 text-amber-900" },
+  NOT_QUALIFIED: { text: "غير مؤهَّل حالياً", tone: "border-red-200 bg-red-50 text-red-800" },
+};
+
+/** Course-level practical qualification status, shown to the enrolled student. */
+function QualificationStatusCard({ courseId, refreshKey }: { courseId: string; refreshKey: string }) {
+  const [q, setQ] = useState<StudentQualification | null>(null);
+  useEffect(() => {
+    void studentFetchJson<{ data: StudentQualification }>(`/student/courses/${courseId}/qualification`)
+      .then((r) => setQ(r.data))
+      .catch(() => setQ(null));
+  }, [courseId, refreshKey]);
+  if (!q || !q.enabled || q.status === "NOT_CONFIGURED") return null;
+  const label = QUAL_LABEL[q.status] ?? { text: q.status, tone: "border-border bg-muted/40" };
+  const required = q.tasks.filter((t) => t.required);
+  return (
+    <div className={cn("rounded-2xl border p-3 text-xs", label.tone)} aria-label="حالة التأهيل العملي">
+      <p className="font-bold">التأهيل العملي في هذا الكورس: {label.text}</p>
+      {required.length ? (
+        <p className="mt-1">
+          المهام الإلزامية المجتازة: {required.filter((t) => t.passed).length} من {required.length}
+          {q.failedRequired.length ? ` · تحتاج تعديلاً: ${q.failedRequired.join("، ")}` : ""}
+          {q.missingRequired.length ? ` · لم تُسلَّم بعد: ${q.missingRequired.join("، ")}` : ""}
+        </p>
+      ) : null}
+      <p className="mt-1 opacity-80">التأهيل يعكس متطلبات الكورس المُعدّة فقط، ولا يُصدر شهادة تلقائياً ولا يُعد ضماناً مهنياً.</p>
+    </div>
+  );
+}
+
+export function LearningTrackingNotice() {
+  return (
+    <p className="rounded-xl border border-border bg-muted/30 p-2.5 text-[0.6875rem] leading-relaxed text-muted-foreground">
+      ملاحظة الخصوصية: نسجّل نشاطك التعليمي داخل المنصة فقط (تشغيل الفيديو وإيقافه والتنقل فيه، فتح الدروس، التسليمات) لمتابعة تقدّمك.
+      لا نستخدم الكاميرا أو الميكروفون أو تسجيل الشاشة، ولا نتتبع تصفحك خارج المنصة. تقييم المهام العملية يتم بمساعدة الذكاء الاصطناعي وفق معايير منشورة،
+      ويمكن أن يخضع لمراجعة بشرية.
+    </p>
+  );
+}
+
+export function LessonPracticalAssignments({ lessonId, courseId }: { lessonId: string; courseId?: string }) {
   const [items, setItems] = useState<Assignment[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -106,8 +160,10 @@ export function LessonPracticalAssignments({ lessonId }: { lessonId: string }) {
   if (items === null) return <div className="h-24 animate-pulse rounded-2xl bg-muted/40" aria-label="جارٍ التحميل" />;
   if (items.length === 0) return null;
 
+  const refreshKey = items.map((a) => `${a.id}:${a.passed}:${a.attempts.length}:${a.attempts[0]?.status ?? ""}`).join("|");
   return (
     <section className="space-y-3" aria-label="المهام العملية">
+      {courseId ? <QualificationStatusCard courseId={courseId} refreshKey={refreshKey} /> : null}
       {items.map((a) => (
         <AssignmentCard key={a.id} a={a} onChanged={load} />
       ))}

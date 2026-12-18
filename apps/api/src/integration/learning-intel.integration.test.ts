@@ -84,6 +84,7 @@ describeIntegration("Learning intelligence (TEST_DATABASE_URL, mock AI provider)
   beforeAll(async () => {
     applyIntegrationProcessEnv();
     process.env.PRACTICAL_AI_PROVIDER = "mock";
+    process.env.PRACTICAL_SUBMISSION_HOURLY_LIMIT = "100";
     process.env.PRIVATE_STORAGE_DIR = `${process.cwd()}/.test-private-${runId}`;
     process.env.UPLOAD_PROVIDER = "local";
     process.env.LEARNING_TELEMETRY_EPOCH = new Date(Date.now() - 3600_000).toISOString();
@@ -255,6 +256,26 @@ describeIntegration("Learning intelligence (TEST_DATABASE_URL, mock AI provider)
 
   /* ───────────── Assignments ───────────── */
 
+  it("PDF report: admin and super admin only, Arabic PDF bytes, audited", async () => {
+    const url = `${base}/admin/learning/students/${ids.student}/report.pdf`;
+    for (const who of ["admin", "superAdmin"] as const) {
+      const r = await agents[who].get(url).buffer(true).parse((res, cb) => {
+        const chunks: Buffer[] = [];
+        res.on("data", (c: Buffer) => chunks.push(c));
+        res.on("end", () => cb(null, Buffer.concat(chunks)));
+      });
+      expect(r.status).toBe(200);
+      expect(r.headers["content-type"]).toMatch(/application\/pdf/);
+      expect(r.headers["cache-control"]).toMatch(/no-store/);
+      expect((r.body as Buffer).subarray(0, 5).toString("latin1")).toBe("%PDF-");
+    }
+    expect((await agents.student.get(url)).status).toBe(403);
+    expect((await request(app).get(url)).status).toBe(401);
+    expect((await agents.admin.get(`${base}/admin/learning/students/not-a-student/report.pdf`)).status).toBe(404);
+    const audits = await prisma.auditLog.count({ where: { action: "STUDENT_TRACKING_REPORT_EXPORTED", entityId: ids.student, actorId: { in: [ids.admin, ids.superAdmin] } } });
+    expect(audits).toBeGreaterThanOrEqual(2);
+  }, 60_000);
+
   it("creates an assignment; publication blocked until rubric=100 and model answer exist", async () => {
     const c = await agents.admin.post(`${base}/admin/learning/courses/${courseId}/practical-assignments`).set("Origin", O).send({
       lessonId,
@@ -319,6 +340,44 @@ describeIntegration("Learning intelligence (TEST_DATABASE_URL, mock AI provider)
     const big = txt("ا".repeat(6 * 1024 * 1024));
     expect((await agents.student.post(url).set("Origin", O).send({ fileName: "x.txt", dataUrl: big })).body.error.code).toBe("FILE_TOO_LARGE");
     expect(await prisma.practicalSubmission.count({ where: { assignmentId } })).toBe(0);
+  });
+
+  it("rejects corrupted PDF, macro-enabled DOCX, zip bombs and DOCX disguised as PDF; parsing is bounded", async () => {
+    const url = `${base}/student/practical-assignments/${assignmentId}/submissions`;
+    const send = (fileName: string, dataUrl: string) => agents.student.post(url).set("Origin", O).send({ fileName, dataUrl });
+    const corrupt = `data:application/pdf;base64,${Buffer.from("%PDF-1.7\n%garbage-not-a-real-pdf\n" + "x".repeat(500)).toString("base64")}`;
+    expect((await send("c.pdf", corrupt)).body.error.code).toBe("CORRUPTED_FILE");
+
+    const macro = new JSZip();
+    macro.file("[Content_Types].xml", "<Types/>");
+    macro.file("word/document.xml", "<w:document/>");
+    macro.file("word/vbaProject.bin", Buffer.from("Attribute VB_Name = AutoOpen"));
+    const macroUrl = `data:application/vnd.ms-word.document.macroEnabled.12;base64,${(await macro.generateAsync({ type: "nodebuffer" })).toString("base64")}`;
+    expect((await send("m.docx", macroUrl)).body.error.code).toBe("UNSUPPORTED_FILE");
+    expect((await send("m.docm", macroUrl)).body.error.code).toBe("UNSUPPORTED_FILE");
+
+    const bomb = new JSZip();
+    bomb.file("[Content_Types].xml", "<Types/>");
+    bomb.file("word/document.xml", "<w:document>" + "A".repeat(80 * 1024 * 1024) + "</w:document>");
+    const bombBuf = await bomb.generateAsync({ type: "nodebuffer", compression: "DEFLATE", compressionOptions: { level: 9 } });
+    expect(bombBuf.length).toBeLessThan(1024 * 1024);
+    expect((await send("bomb.docx", `data:application/octet-stream;base64,${bombBuf.toString("base64")}`)).body.error.code).toBe("FILE_TOO_COMPLEX");
+
+    const realDocx = await docx(LONG);
+    expect((await send("renamed.pdf", realDocx)).body.error.code).toBe("UNSUPPORTED_FILE");
+    expect(await prisma.practicalSubmission.count({ where: { assignmentId } })).toBe(0);
+  }, 120_000);
+
+  it("telemetry has its own small body limit; malformed JSON is a 400, not a 500; uploads keep the larger limit", async () => {
+    const huge = batch({ events: [], segments: [], padding: "x".repeat(300 * 1024) });
+    expect((await agents.student.post(`${base}/student/telemetry/playback`).set("Origin", O).send(huge)).status).toBe(413);
+    const bad = await agents.student.post(`${base}/student/telemetry/playback`).set("Origin", O).set("Content-Type", "application/json").send("{not json");
+    expect(bad.status).toBe(400);
+    expect(bad.body.error.code).toBe("INVALID_JSON");
+    // A ~3 MB upload body is still parsed (then validated by the upload rules, not rejected by the JSON parser).
+    const r = await agents.student.post(`${base}/student/practical-assignments/${assignmentId}/submissions`).set("Origin", O).send({ fileName: "x.png", dataUrl: txt("ب".repeat(1_500_000)) });
+    expect(r.status).toBe(400);
+    expect(r.body.error.code).toBe("UNSUPPORTED_FILE");
   });
 
   it("79 and 80 require revision, 81 passes; history preserved; lost points explained", async () => {

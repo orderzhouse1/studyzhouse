@@ -680,6 +680,9 @@ function TimelinePanel({ studentId, courses, epoch, studentName }: { studentId: 
           <a href={trackingApi.csvUrl(studentId, exportParams)} className="inline-flex h-9 items-center gap-1 rounded-xl border border-border px-3 text-xs font-semibold hover:bg-muted">
             <Download className="h-3.5 w-3.5" /> CSV
           </a>
+          <a href={trackingApi.pdfUrl(studentId, exportParams.get("courseId"))} className="inline-flex h-9 items-center gap-1 rounded-xl border border-border px-3 text-xs font-semibold hover:bg-muted">
+            <Download className="h-3.5 w-3.5" /> PDF
+          </a>
           <button type="button" onClick={() => void print()} className="inline-flex h-9 items-center gap-1 rounded-xl border border-border px-3 text-xs font-semibold hover:bg-muted">
             <Printer className="h-3.5 w-3.5" /> طباعة
           </button>
