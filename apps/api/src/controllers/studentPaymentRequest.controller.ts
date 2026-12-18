@@ -13,7 +13,10 @@ import { decimalToString } from "../lib/courseMapper.js";
 import { loadPlatformSettings } from "../lib/platformSettings.js";
 import { savePaymentProofBase64 } from "../lib/paymentProofStorage.js";
 import { prisma } from "../lib/prisma.js";
-import type { StudentPaymentRequestCreateBody } from "@studyhouse/shared";
+import {
+  COURSE_OWNER_VISITOR_COOKIE_NAME,
+  type StudentPaymentRequestCreateBody,
+} from "@studyhouse/shared";
 
 export async function getStudentPaymentInfo(
   _req: Request,
@@ -107,6 +110,40 @@ export async function createPaymentRequestStudent(
   const ref = body.paymentReference?.trim() ?? "";
   const note = body.note?.trim() ?? "";
 
+  let referralAttributionId: string | null = null;
+  let courseOwnerAttributionId: string | null = null;
+  const referralCode = body.referralCode?.trim() || null;
+  try {
+    const { resolveCourseOwnerAttribution } = await import(
+      "../services/courseOwner.service.js"
+    );
+    const visitor = req.cookies?.[COURSE_OWNER_VISITOR_COOKIE_NAME];
+    courseOwnerAttributionId = await resolveCourseOwnerAttribution({
+      courseId: course.id,
+      userId: studentId,
+      visitorKey: typeof visitor === "string" ? visitor : null,
+    });
+  } catch {
+    courseOwnerAttributionId = null;
+  }
+  if (referralCode) {
+    try {
+      const { trackReferralAttribution } = await import(
+        "../services/referral.service.js"
+      );
+      const tracked = await trackReferralAttribution({
+        code: referralCode,
+        referredUserId: studentId,
+        preferCheckoutCode: true,
+      });
+      if (tracked.tracked) {
+        referralAttributionId = tracked.attributionId;
+      }
+    } catch {
+      // Invalid referral codes must not block payment submission.
+    }
+  }
+
   const row = await prisma.paymentRequest.create({
     data: {
       studentId,
@@ -120,6 +157,9 @@ export async function createPaymentRequestStudent(
       studentNote: note.length > 0 ? note : null,
       payerName: body.payerName?.trim() ? body.payerName.trim() : null,
       payerPhone: body.payerPhone?.trim() ? body.payerPhone.trim() : null,
+      referralCode,
+      referralAttributionId,
+      courseOwnerAttributionId,
     },
     include: {
       course: {

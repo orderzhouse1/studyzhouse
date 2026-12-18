@@ -89,6 +89,8 @@ export const authUserSchema = z.object({
   role: userRoleSchema,
   avatarUrl: z.string().nullable(),
   status: userStatusSchema,
+  /** True when this student also has an active course-owner portal. Role stays STUDENT. */
+  courseOwnerActive: z.boolean().optional(),
 });
 
 export type AuthUser = z.infer<typeof authUserSchema>;

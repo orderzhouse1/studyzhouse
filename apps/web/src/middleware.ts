@@ -14,6 +14,7 @@ import { verifyAccessTokenFromCookie } from "@/lib/edge-access-token";
  */
 
 const ROLE_RULES = [
+  { prefix: "/course-owner", roles: new Set(["STUDENT"]) },
   { prefix: "/student", roles: new Set(["STUDENT"]) },
   { prefix: "/learn", roles: new Set(["STUDENT"]) },
   { prefix: "/admin", roles: new Set(["ADMIN", "SUPER_ADMIN"]) },
@@ -32,12 +33,12 @@ export async function middleware(request: NextRequest): Promise<NextResponse> {
     const token = request.cookies.get(AUTH_ACCESS_COOKIE_NAME)?.value;
     const auth = await verifyAccessTokenFromCookie(token);
     if (auth?.role === "STUDENT") {
-      return NextResponse.redirect(
-        new URL(
-          `/student/courses/${encodeURIComponent(slug)}`,
-          request.url,
-        ),
+      const dest = new URL(
+        `/student/courses/${encodeURIComponent(slug)}`,
+        request.url,
       );
+      dest.search = request.nextUrl.search;
+      return NextResponse.redirect(dest);
     }
     return NextResponse.next();
   }
@@ -66,6 +67,8 @@ export async function middleware(request: NextRequest): Promise<NextResponse> {
 export const config = {
   matcher: [
     "/courses/:slug",
+    "/course-owner",
+    "/course-owner/:path*",
     "/student",
     "/student/:path*",
     "/learn",

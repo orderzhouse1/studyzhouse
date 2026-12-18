@@ -3,7 +3,9 @@ import { Router } from "express";
 import * as courseController from "../controllers/course.controller.js";
 import * as courseStructureController from "../controllers/courseStructure.controller.js";
 import * as youtubePlaylistController from "../controllers/youtubePlaylist.controller.js";
+import * as courseFinalAssignmentController from "../controllers/courseFinalAssignment.controller.js";
 import { asyncHandler } from "../middlewares/asyncHandler.js";
+import { registerCourseAssessmentAdminRoutes } from "./adminAssessments.routes.js";
 import {
   validateBody,
   validateParams,
@@ -39,6 +41,16 @@ coursesAdminRouter.post(
   "/",
   validateBody(courseCreateBodySchema),
   asyncHandler(courseController.createCourseAdmin),
+);
+
+registerCourseAssessmentAdminRoutes(coursesAdminRouter);
+
+coursesAdminRouter.get(
+  "/:courseId/final-assignment/download",
+  validateParams(adminCourseParamsSchema),
+  asyncHandler(
+    courseFinalAssignmentController.downloadCourseFinalAssignmentAdminHandler,
+  ),
 );
 
 coursesAdminRouter.get(

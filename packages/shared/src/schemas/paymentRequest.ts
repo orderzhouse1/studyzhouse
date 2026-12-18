@@ -43,6 +43,8 @@ export const studentPaymentRequestCreateBodySchema = z
     payerPhone: z.string().trim().max(40).optional(),
     note: z.string().trim().max(2000).optional(),
     proofImageBase64: z.string().trim().max(7_000_000).optional(),
+    /** Optional opaque course-referral code (Phase 1 referrals). */
+    referralCode: z.string().trim().min(8).max(64).optional(),
   })
   .superRefine((data, ctx) => {
     const refOk = (data.paymentReference?.length ?? 0) >= 4;

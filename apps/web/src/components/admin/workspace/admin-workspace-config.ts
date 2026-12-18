@@ -1,10 +1,13 @@
 import type { LucideIcon } from "lucide-react";
 import {
+  Award,
   BarChart3,
   Bell,
+  ClipboardList,
   CreditCard,
   FolderTree,
   GraduationCap,
+  HandCoins,
   Home,
   KeyRound,
   LayoutDashboard,
@@ -103,6 +106,13 @@ export const ADMIN_SUB_NAV: WorkspaceNavItem[] = [
       p !== `${adminRoot}/students/deleted`,
   },
   {
+    id: "course-owners",
+    label: "أصحاب الدورات",
+    href: `${adminRoot}/course-owners`,
+    icon: HandCoins,
+    match: (p) => startsWith(p, adminRoot, "course-owners"),
+  },
+  {
     id: "deleted-students",
     label: "الحسابات المحذوفة",
     href: `${adminRoot}/students/deleted`,
@@ -143,6 +153,13 @@ export const ADMIN_SUB_NAV: WorkspaceNavItem[] = [
     href: `${adminRoot}/reviews`,
     icon: Star,
     match: (p) => startsWith(p, adminRoot, "reviews"),
+  },
+  {
+    id: "certificates",
+    label: "الشهادات",
+    href: `${adminRoot}/certificates`,
+    icon: Award,
+    match: (p) => startsWith(p, adminRoot, "certificates"),
   },
   {
     id: "notifications",
@@ -223,6 +240,20 @@ export const SUPER_ADMIN_SUB_NAV: WorkspaceNavItem[] = [
     href: `${superRoot}/admins`,
     icon: Users,
     match: (p) => startsWith(p, superRoot, "admins"),
+  },
+  {
+    id: "course-owners",
+    label: "أصحاب الدورات",
+    href: `${superRoot}/course-owners`,
+    icon: HandCoins,
+    match: (p) => startsWith(p, superRoot, "course-owners"),
+  },
+  {
+    id: "assessment-results",
+    label: "نتائج الاختبارات",
+    href: `${superRoot}/assessment-submissions`,
+    icon: ClipboardList,
+    match: (p) => startsWith(p, superRoot, "assessment-submissions"),
   },
   {
     id: "audit",

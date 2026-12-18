@@ -13,7 +13,15 @@ import * as courseReviewController from "../controllers/courseReview.controller.
 import * as studentRecommendationsController from "../controllers/studentRecommendations.controller.js";
 import * as studentAppleIapController from "../controllers/studentAppleIap.controller.js";
 import * as studentWebPushController from "../controllers/studentWebPush.controller.js";
+import * as studentAssessmentController from "../controllers/studentAssessment.controller.js";
+import * as courseFinalAssignmentController from "../controllers/courseFinalAssignment.controller.js";
+import * as certificateController from "../controllers/certificate.controller.js";
+import * as assessmentAssignmentFileController from "../controllers/assessmentAssignmentFile.controller.js";
+import * as assessmentAssignmentPdfController from "../controllers/assessmentAssignmentPdf.controller.js";
+import * as assessmentSubmissionController from "../controllers/assessmentSubmission.controller.js";
+import * as assessmentAiEvaluationController from "../controllers/assessmentAiEvaluation.controller.js";
 import { activationRedeemRateLimiter } from "../middlewares/activationRedeemRateLimiter.js";
+import { geminiEvaluationRateLimiter } from "../middlewares/geminiEvaluationRateLimiter.js";
 import { asyncHandler } from "../middlewares/asyncHandler.js";
 import {
   validateBody,
@@ -23,6 +31,13 @@ import {
 import {
   appleIapVerifyBodySchema,
   appleIapRestoreBodySchema,
+  assessmentAttemptIdParamsSchema,
+  adminAssessmentAssignmentFileParamsSchema,
+  adminAssessmentIdParamsSchema,
+  assessmentIdParamsSchema,
+  assessmentSubmitBodySchema,
+  assessmentSubmissionFileKindParamsSchema,
+  assessmentSubmissionUpsertBodySchema,
   emptyBodySchema,
   lessonIdParamsSchema,
   lessonNoteCreateBodySchema,
@@ -34,6 +49,9 @@ import {
   courseReviewPatchBodySchema,
   courseSlugParamsSchema,
   studentActivationRedeemBodySchema,
+  studentCertificateCourseParamsSchema,
+  certificateIdParamsSchema,
+  studentCourseIdParamsSchema,
   studentCourseSlugParamsSchema,
   studentLearnQuerySchema,
   studentPaymentRequestCreateBodySchema,
@@ -183,6 +201,14 @@ studentRouter.get(
   asyncHandler(studentController.getStudentCourseLearn),
 );
 
+studentRouter.get(
+  "/courses/:courseSlug/final-assignment/download",
+  validateParams(studentCourseSlugParamsSchema),
+  asyncHandler(
+    courseFinalAssignmentController.downloadCourseFinalAssignmentStudentHandler,
+  ),
+);
+
 studentRouter.post(
   "/lessons/:lessonId/progress",
   validateParams(lessonIdParamsSchema),
@@ -195,6 +221,147 @@ studentRouter.post(
   validateParams(lessonIdParamsSchema),
   validateBody(emptyBodySchema),
   asyncHandler(studentController.postStudentLessonComplete),
+);
+
+studentRouter.get(
+  "/courses/:courseId/assessments/progress",
+  validateParams(studentCourseIdParamsSchema),
+  asyncHandler(studentAssessmentController.getCourseAssessmentsProgressHandler),
+);
+
+studentRouter.get(
+  "/lessons/:lessonId/assessment",
+  validateParams(lessonIdParamsSchema),
+  asyncHandler(studentAssessmentController.getLessonAssessmentHandler),
+);
+
+studentRouter.get(
+  "/courses/:courseId/final-assessment",
+  validateParams(studentCourseIdParamsSchema),
+  asyncHandler(studentAssessmentController.getCourseFinalAssessmentHandler),
+);
+
+studentRouter.post(
+  "/assessments/:assessmentId/start",
+  validateParams(assessmentIdParamsSchema),
+  validateBody(emptyBodySchema),
+  asyncHandler(studentAssessmentController.startAssessmentAttemptHandler),
+);
+
+studentRouter.get(
+  "/assessment-attempts/:attemptId",
+  validateParams(assessmentAttemptIdParamsSchema),
+  asyncHandler(studentAssessmentController.getAssessmentAttemptHandler),
+);
+
+studentRouter.post(
+  "/assessment-attempts/:attemptId/submit",
+  validateParams(assessmentAttemptIdParamsSchema),
+  validateBody(assessmentSubmitBodySchema),
+  asyncHandler(studentAssessmentController.submitAssessmentAttemptHandler),
+);
+
+studentRouter.get(
+  "/assessment-attempts/:attemptId/result",
+  validateParams(assessmentAttemptIdParamsSchema),
+  asyncHandler(studentAssessmentController.getAssessmentAttemptResultHandler),
+);
+
+studentRouter.get(
+  "/assessments/:assessmentId/assignment-files",
+  validateParams(adminAssessmentIdParamsSchema),
+  asyncHandler(assessmentAssignmentFileController.listStudentAssignmentFilesHandler),
+);
+
+studentRouter.get(
+  "/assessments/:assessmentId/assignment-files/:fileId/download",
+  validateParams(adminAssessmentAssignmentFileParamsSchema),
+  asyncHandler(
+    assessmentAssignmentFileController.downloadStudentAssignmentFileHandler,
+  ),
+);
+
+studentRouter.get(
+  "/assessments/:assessmentId/assignment-pdf/download",
+  validateParams(assessmentIdParamsSchema),
+  asyncHandler(
+    assessmentAssignmentPdfController.downloadAssessmentAssignmentPdfStudentHandler,
+  ),
+);
+
+studentRouter.get(
+  "/assessment-auditor-prompt",
+  asyncHandler(
+    assessmentAssignmentPdfController.getAssessmentAuditorPromptStudentHandler,
+  ),
+);
+
+studentRouter.get(
+  "/assessments/:assessmentId/gemini-capability",
+  validateParams(assessmentIdParamsSchema),
+  asyncHandler(assessmentAiEvaluationController.getStudentGeminiCapabilityHandler),
+);
+
+studentRouter.get(
+  "/assessments/:assessmentId/ai-evaluations",
+  validateParams(assessmentIdParamsSchema),
+  asyncHandler(assessmentAiEvaluationController.listStudentAiEvaluationsHandler),
+);
+
+studentRouter.post(
+  "/assessments/:assessmentId/ai-evaluate",
+  geminiEvaluationRateLimiter,
+  validateParams(assessmentIdParamsSchema),
+  asyncHandler(assessmentAiEvaluationController.evaluateStudentAnswerHandler),
+);
+
+studentRouter.post(
+  "/assessments/:assessmentId/ai-submit",
+  validateParams(assessmentIdParamsSchema),
+  asyncHandler(assessmentAiEvaluationController.submitWithGeminiEvaluationHandler),
+);
+
+studentRouter.get(
+  "/assessments/:assessmentId/submission",
+  validateParams(assessmentIdParamsSchema),
+  asyncHandler(assessmentSubmissionController.getStudentAssessmentSubmissionHandler),
+);
+
+studentRouter.post(
+  "/assessments/:assessmentId/submission",
+  validateParams(assessmentIdParamsSchema),
+  validateBody(assessmentSubmissionUpsertBodySchema),
+  asyncHandler(assessmentSubmissionController.upsertStudentAssessmentSubmissionHandler),
+);
+
+studentRouter.get(
+  "/assessment-submissions/:submissionId/files/:kind",
+  validateParams(assessmentSubmissionFileKindParamsSchema),
+  asyncHandler(assessmentSubmissionController.downloadStudentSubmissionFileHandler),
+);
+
+studentRouter.get(
+  "/certificates",
+  asyncHandler(certificateController.listStudentCertificatesHandler),
+);
+
+studentRouter.get(
+  "/certificates/:certificateId/download",
+  validateParams(certificateIdParamsSchema),
+  asyncHandler(certificateController.downloadStudentCertificateHandler),
+);
+
+studentRouter.get(
+  "/courses/:courseId/certificate",
+  validateParams(studentCertificateCourseParamsSchema),
+  asyncHandler(certificateController.getStudentCourseCertificateHandler),
+);
+
+studentRouter.post(
+  "/courses/:courseId/certificate/issue",
+  validateParams(studentCertificateCourseParamsSchema),
+  validateBody(emptyBodySchema),
+  asyncHandler(certificateController.issueStudentCourseCertificateHandler),
 );
 
 studentRouter.get(

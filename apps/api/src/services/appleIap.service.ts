@@ -115,6 +115,11 @@ async function unlockCourseFromApplePurchase(params: {
     });
 
     if (enrollment?.status === EnrollmentStatus.ACTIVE) {
+      await snapshotAppleOwnerSale({
+        studentId: params.studentId,
+        courseId: params.courseId,
+        transactionId: params.transactionId,
+      });
       return { courseId: params.courseId, alreadyUnlocked: true };
     }
   }
@@ -177,7 +182,57 @@ async function unlockCourseFromApplePurchase(params: {
     }
   });
 
+  await snapshotAppleOwnerSale({
+    studentId: params.studentId,
+    courseId: params.courseId,
+    transactionId: params.transactionId,
+  });
+
   return { courseId: params.courseId, alreadyUnlocked: false };
+}
+
+async function snapshotAppleOwnerSale(params: {
+  studentId: string;
+  courseId: string;
+  transactionId: string;
+}): Promise<void> {
+  try {
+    const [purchase, course] = await Promise.all([
+      prisma.appleIapPurchase.findUnique({
+        where: { transactionId: params.transactionId },
+        select: { id: true, purchaseDate: true, status: true },
+      }),
+      prisma.course.findUnique({
+        where: { id: params.courseId },
+        select: { price: true, currency: true },
+      }),
+    ]);
+    if (!purchase || purchase.status !== AppleIapPurchaseStatus.ACTIVE || !course?.price) {
+      return;
+    }
+    const { allocateConfirmedSale, resolveCourseOwnerAttribution } = await import(
+      "./courseOwner.service.js"
+    );
+    const attributionId = await resolveCourseOwnerAttribution({
+      courseId: params.courseId,
+      userId: params.studentId,
+      at: purchase.purchaseDate,
+    });
+    await allocateConfirmedSale({
+      courseId: params.courseId,
+      paymentChannel: "APPLE_IAP",
+      appleIapPurchaseId: purchase.id,
+      revenueAmount: course.price,
+      currency: course.currency,
+      earningsBasis: "ESTIMATED_LIST_PRICE",
+      proceedsVerified: false,
+      attributionId,
+      occurredAt: purchase.purchaseDate,
+      attributionValidAt: purchase.purchaseDate,
+    });
+  } catch {
+    // Apple unlock must not depend on owner accounting.
+  }
 }
 
 export async function verifyApplePurchaseForCourse(
@@ -415,6 +470,24 @@ async function revokeApplePurchaseAccess(params: {
       });
     }
   });
+
+  try {
+    const { recordOwnerRefund } = await import("./courseOwner.service.js");
+    const sale = await prisma.courseOwnerAllocation.findFirst({
+      where: { kind: "SALE", appleIapPurchaseId: purchase.id },
+    });
+    if (sale) {
+      await recordOwnerRefund({
+        amount: sale.revenueAmount,
+        reason: "إلغاء Apple",
+        appleIapPurchaseId: purchase.id,
+        idempotencyKey: `refund:apple:${purchase.id}`,
+        requireAdmin: false,
+      });
+    }
+  } catch {
+    // Revocation stays committed if owner reversal fails.
+  }
 
   return { revoked: true, reason: "OK" as const };
 }

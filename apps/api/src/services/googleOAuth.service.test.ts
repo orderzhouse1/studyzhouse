@@ -13,6 +13,9 @@ const prismaMock = {
     create: vi.fn(),
     update: vi.fn(),
   },
+  courseOwnerProfile: {
+    findUnique: vi.fn().mockResolvedValue(null),
+  },
   $transaction: vi.fn(),
 };
 

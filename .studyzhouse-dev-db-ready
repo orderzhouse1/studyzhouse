@@ -1,0 +1,6 @@
+﻿{
+    "provider":  "local-docker-postgres",
+    "note":  "Neon form still available at 127.0.0.1:8787 for later switch",
+    "ready":  true,
+    "at":  "2026-11-11T12:03:34.6968844+03:00"
+}

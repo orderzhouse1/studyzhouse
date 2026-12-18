@@ -7,6 +7,7 @@ import {
   Check,
   ChevronRight,
   Circle,
+  ClipboardList,
   GraduationCap,
   Loader2,
   Plus,
@@ -19,6 +20,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 
+import { LessonQuizSettingsDrawer } from "@/components/admin/assessments/lesson-quiz-settings-drawer";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -127,6 +129,10 @@ export function CourseBuilderClient({
     missing: string[];
   } | null>(null);
   const [youtubeImportOpen, setYoutubeImportOpen] = useState(false);
+  const [quizLesson, setQuizLesson] = useState<{
+    id: string;
+    title: string;
+  } | null>(null);
 
   const [panel, setPanel] = useState<
     | null
@@ -818,6 +824,24 @@ export function CourseBuilderClient({
                             <Button
                               type="button"
                               size="sm"
+                              variant="outline"
+                              className="rounded-xl"
+                              onClick={() =>
+                                setQuizLesson({
+                                  id: lesson.id,
+                                  title: lesson.title,
+                                })
+                              }
+                            >
+                              <ClipboardList
+                                className="me-1 h-3.5 w-3.5"
+                                aria-hidden
+                              />
+                              إعداد اختبار الدرس
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
                               variant="ghost"
                               className="text-red-600 hover:bg-red-50"
                               onClick={() => void deleteLesson(lesson)}
@@ -857,6 +881,15 @@ export function CourseBuilderClient({
           router.refresh();
         }}
       />
+
+      {quizLesson ? (
+        <LessonQuizSettingsDrawer
+          open
+          lessonId={quizLesson.id}
+          lessonTitle={quizLesson.title}
+          onClose={() => setQuizLesson(null)}
+        />
+      ) : null}
     </div>
   );
 }

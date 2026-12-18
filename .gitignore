@@ -51,3 +51,12 @@ apps/mobile/ios/Runner/GoogleService-Info.plist
 
 # Partner logo source backups (black-background originals)
 apps/web/public/partners/*.original-black-bg.png
+
+# Local tooling / secrets (never commit)
+.env.development
+.env.production
+LOCAL_SECRETS/
+.studyzhouse-tools/
+
+# Course assessment material (private; never publish)
+apps/api/private/course-assets/

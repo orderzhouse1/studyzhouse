@@ -14,17 +14,24 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
+import { CourseCertificateCard } from "@/components/learn/course-certificate-card";
+import { CourseFinalAssignmentCard } from "@/components/learn/course-final-assignment-card";
+import { CourseFinalAssessmentSidebarEntry } from "@/components/learn/course-final-assessment-sidebar-entry";
+import { ReferralShareCard } from "@/components/student/referral-share-card";
+import { LearnAssessmentsPanel } from "@/components/learn/learn-assessments-panel";
 import { LearnNotesPanel } from "@/components/learn/learn-notes-panel";
 import { LearnYoutubePlayer } from "@/components/learn/learn-youtube-player";
 import { LearnCourseSkeleton } from "@/components/student/student-page-skeletons";
 import { STUDENT_CONTENT_PAD } from "@/components/student/student-dashboard-ui";
 import { Button } from "@/components/ui/button";
+import type { StudentAssessmentProgressItem } from "@/lib/student-assessment-api";
 import {
   StudentApiError,
   invalidateStudentDataCache,
   studentFetchJson,
   studentFetchJsonCached,
 } from "@/lib/student-client-api";
+import { getCourseFinalAssignmentBySlug } from "@/lib/course-final-assignments";
 import { cn } from "@/lib/utils";
 
 type LearnPayload = {
@@ -111,6 +118,18 @@ export function LearnCourseClient({
   const [videoStartSeconds, setVideoStartSeconds] = useState<number | null>(
     null,
   );
+  const [finalAssessmentVisible, setFinalAssessmentVisible] = useState(false);
+  const [finalAssessmentItem, setFinalAssessmentItem] =
+    useState<StudentAssessmentProgressItem | null>(null);
+  const [assessmentRefreshKey, setAssessmentRefreshKey] = useState(0);
+
+  const onFinalAssessmentChange = useCallback(
+    (item: StudentAssessmentProgressItem | null): void => {
+      setFinalAssessmentItem(item);
+      setFinalAssessmentVisible(Boolean(item));
+    },
+    [],
+  );
 
   const load = useCallback(async (): Promise<void> => {
     setLoading(true);
@@ -166,6 +185,7 @@ export function LearnCourseClient({
       );
       invalidateStudentDataCache();
       await load();
+      setAssessmentRefreshKey((k) => k + 1);
     } catch (e) {
       setError(
         e instanceof StudentApiError ? e.message : "تعذّر تسجيل الإكمال.",
@@ -216,6 +236,9 @@ export function LearnCourseClient({
   const d = data!;
   const vid = d.currentLesson.youtubeVideoId;
   const completed = d.currentLesson.progress.isCompleted;
+  const finalAssignment =
+    getCourseFinalAssignmentBySlug(courseSlug) ??
+    getCourseFinalAssignmentBySlug(d.course.slug);
 
   return (
     <div
@@ -325,6 +348,14 @@ export function LearnCourseClient({
                 </ul>
               </div>
             ))}
+            {finalAssessmentItem ? (
+              <div className="border-t border-border/60 pt-2">
+                <p className="mb-1.5 px-1.5 text-[0.6875rem] font-bold text-heading">
+                  كل الدروس
+                </p>
+                <CourseFinalAssessmentSidebarEntry item={finalAssessmentItem} />
+              </div>
+            ) : null}
           </div>
         </aside>
 
@@ -503,6 +534,28 @@ export function LearnCourseClient({
                 </div>
               </div>
             </div>
+
+            <LearnAssessmentsPanel
+              courseId={d.course.id}
+              courseSlug={d.course.slug}
+              currentLessonId={d.currentLesson.id}
+              refreshKey={assessmentRefreshKey}
+              onFinalAssessmentChange={onFinalAssessmentChange}
+            />
+
+            {finalAssignment && finalAssessmentVisible ? (
+              <CourseFinalAssignmentCard
+                assignment={finalAssignment}
+                disambiguateFromQuiz={finalAssessmentVisible}
+              />
+            ) : null}
+
+            <CourseCertificateCard
+              courseId={d.course.id}
+              progressPercent={d.stats.progressPercent}
+            />
+
+            <ReferralShareCard courseId={d.course.id} />
 
             <div className="rounded-2xl border border-border/80 bg-card p-4 shadow-sm ring-1 ring-border/50">
               <h3 className="text-xs font-bold text-heading">نظرة الكورس</h3>

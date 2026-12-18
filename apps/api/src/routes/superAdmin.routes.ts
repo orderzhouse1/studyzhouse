@@ -11,13 +11,19 @@ import {
 import {
   auditLogIdParamsSchema,
   emptyBodySchema,
+  assessmentSubmissionFileKindParamsSchema,
+  assessmentSubmissionIdParamsSchema,
   superAdminAdminCreateBodySchema,
   superAdminAdminIdParamsSchema,
   superAdminAdminPatchBodySchema,
   superAdminAdminsQuerySchema,
+  superAdminAssessmentSubmissionReviewBodySchema,
+  superAdminAssessmentSubmissionStudentParamsSchema,
+  superAdminAssessmentSubmissionsStudentsQuerySchema,
   superAdminAuditLogsQuerySchema,
   superAdminSettingsPatchBodySchema,
 } from "@studyhouse/shared";
+import * as superAdminSubmissionController from "../controllers/superAdminAssessmentSubmission.controller.js";
 
 export const superAdminRouter = Router();
 
@@ -86,4 +92,29 @@ superAdminRouter.patch(
   "/settings",
   validateBody(superAdminSettingsPatchBodySchema),
   asyncHandler(superAdminController.patchSuperAdminSettings),
+);
+
+superAdminRouter.get(
+  "/assessment-submissions/students",
+  validateQuery(superAdminAssessmentSubmissionsStudentsQuerySchema),
+  asyncHandler(superAdminSubmissionController.listStudentsWithSubmissionsHandler),
+);
+
+superAdminRouter.get(
+  "/assessment-submissions/students/:userId",
+  validateParams(superAdminAssessmentSubmissionStudentParamsSchema),
+  asyncHandler(superAdminSubmissionController.getStudentSubmissionsGroupedHandler),
+);
+
+superAdminRouter.patch(
+  "/assessment-submissions/:submissionId/review",
+  validateParams(assessmentSubmissionIdParamsSchema),
+  validateBody(superAdminAssessmentSubmissionReviewBodySchema),
+  asyncHandler(superAdminSubmissionController.reviewAssessmentSubmissionHandler),
+);
+
+superAdminRouter.get(
+  "/assessment-submissions/:submissionId/files/:kind",
+  validateParams(assessmentSubmissionFileKindParamsSchema),
+  asyncHandler(superAdminSubmissionController.downloadAdminSubmissionFileHandler),
 );

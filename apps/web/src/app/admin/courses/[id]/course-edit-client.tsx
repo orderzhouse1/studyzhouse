@@ -4,9 +4,16 @@ import { Loader2 } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
+import { AdminAssessmentTab } from "@/components/admin/assessments/admin-assessment-tab";
 import { CourseEditorForm } from "@/components/admin/course-editor-form";
+import { CourseFinalAssignmentCard } from "@/components/learn/course-final-assignment-card";
 import { Button } from "@/components/ui/button";
 import { adminFetchJson } from "@/lib/courses-client-api";
+import {
+  getCourseFinalAssignmentByCourseId,
+  getCourseFinalAssignmentBySlug,
+} from "@/lib/course-final-assignments";
+import { cn } from "@/lib/utils";
 
 type AdminCoursePayload = {
   id: string;
@@ -28,6 +35,8 @@ type AdminCoursePayload = {
   category: null | { id: string; name: string; slug: string };
 };
 
+type EditTab = "details" | "assessments";
+
 export function CourseEditClient({
   courseId,
   refetchKey = 0,
@@ -38,6 +47,7 @@ export function CourseEditClient({
 }): React.ReactElement {
   const [course, setCourse] = useState<AdminCoursePayload | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [tab, setTab] = useState<EditTab>("details");
 
   useEffect(() => {
     let cancelled = false;
@@ -84,7 +94,48 @@ export function CourseEditClient({
     );
   }
 
+  const assignment =
+    getCourseFinalAssignmentByCourseId(course.id) ??
+    getCourseFinalAssignmentBySlug(course.slug);
+
   return (
-    <CourseEditorForm mode="edit" courseId={courseId} initial={course} />
+    <div className="space-y-4">
+      {assignment ? (
+        <CourseFinalAssignmentCard assignment={assignment} variant="admin" />
+      ) : null}
+
+      <div className="flex gap-1 rounded-xl bg-muted/40 p-1">
+        <button
+          type="button"
+          className={cn(
+            "flex-1 rounded-lg px-3 py-2 text-sm font-semibold transition",
+            tab === "details"
+              ? "bg-card text-heading shadow-sm"
+              : "text-muted-foreground hover:text-heading",
+          )}
+          onClick={() => setTab("details")}
+        >
+          بيانات الكورس
+        </button>
+        <button
+          type="button"
+          className={cn(
+            "flex-1 rounded-lg px-3 py-2 text-sm font-semibold transition",
+            tab === "assessments"
+              ? "bg-card text-heading shadow-sm"
+              : "text-muted-foreground hover:text-heading",
+          )}
+          onClick={() => setTab("assessments")}
+        >
+          الاختبارات
+        </button>
+      </div>
+
+      {tab === "details" ? (
+        <CourseEditorForm mode="edit" courseId={courseId} initial={course} />
+      ) : (
+        <AdminAssessmentTab courseId={courseId} />
+      )}
+    </div>
   );
 }

@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 
+import { OwnerRefCapture } from "@/components/courses/owner-ref-capture";
 import { CourseRatingSummary } from "@/components/courses/course-rating-summary";
 import { CourseReviewsSection } from "@/components/courses/course-reviews-section";
 import { CourseStudentActions } from "@/components/courses/course-student-actions";
@@ -198,6 +199,9 @@ export function CoursePublicDetail({
 
   return (
     <div className="min-h-screen overflow-x-hidden bg-background">
+      <Suspense fallback={null}>
+        <OwnerRefCapture courseSlug={course.slug} />
+      </Suspense>
       {isStudent && !hideShellHeader ? (
         <StudentHeader />
       ) : !isStudent ? (

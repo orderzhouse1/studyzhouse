@@ -49,7 +49,8 @@ export function LoginForm(): React.ReactElement {
     }
 
     const destination =
-      safeNext ?? defaultHomeForRole(result.user.role);
+      safeNext ??
+      defaultHomeForRole(result.user.role, result.user.courseOwnerActive === true);
     router.replace(destination);
     router.refresh();
   }

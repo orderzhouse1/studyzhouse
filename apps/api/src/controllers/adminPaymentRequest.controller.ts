@@ -328,6 +328,122 @@ export async function approvePaymentRequestAdmin(
     metadata: { courseId: out.course.id, courseSlug: out.course.slug },
   });
 
+  // Phase 1 referrals: earn commission only after verified Cliq approval.
+  let referralCommission: { created: boolean; commissionId?: string } | null =
+    null;
+  try {
+    const pr = await prisma.paymentRequest.findUnique({
+      where: { id: paymentRequestId },
+      select: {
+        amount: true,
+        currency: true,
+        referralCode: true,
+        studentId: true,
+        courseId: true,
+        courseOwnerAttributionId: true,
+        createdAt: true,
+      },
+    });
+    if (pr?.courseOwnerAttributionId) {
+      await writeAuditLog({
+        actorId,
+        action: "REFERRAL_COMMISSION_SKIPPED",
+        entityType: "PaymentRequest",
+        entityId: paymentRequestId,
+        metadata: { reason: "COURSE_OWNER_ATTRIBUTION_EXCLUSIVE" },
+        req,
+      });
+    } else if (pr) {
+      const { createCommissionForApprovedPayment } = await import(
+        "../services/referral.service.js"
+      );
+      const result = await createCommissionForApprovedPayment({
+        paymentRequestId,
+        buyerId: pr.studentId,
+        courseId: pr.courseId,
+        enrollmentId: out.enrollment.id,
+        baseAmount: pr.amount,
+        currency: pr.currency,
+        referralCode: pr.referralCode,
+        actorId,
+      });
+      referralCommission = {
+        created: result.created,
+        commissionId: "commissionId" in result ? result.commissionId : undefined,
+      };
+      if (!result.created && "reason" in result && result.reason) {
+        await writeAuditLog({
+          actorId,
+          action: "REFERRAL_COMMISSION_SKIPPED",
+          entityType: "PaymentRequest",
+          entityId: paymentRequestId,
+          metadata: { reason: result.reason },
+          req,
+        });
+      }
+    }
+  } catch (err) {
+    // Referral failures must never roll back a successful payment approval.
+    referralCommission = { created: false };
+    try {
+      await writeAuditLog({
+        actorId,
+        action: "REFERRAL_COMMISSION_CREATE_FAILED",
+        entityType: "PaymentRequest",
+        entityId: paymentRequestId,
+        metadata: {
+          message: err instanceof Error ? err.message : String(err),
+        },
+        req,
+      });
+    } catch {
+      // ignore secondary audit failure
+    }
+  }
+
+  try {
+    const pr = await prisma.paymentRequest.findUnique({
+      where: { id: paymentRequestId },
+      select: {
+        amount: true,
+        currency: true,
+        courseId: true,
+        courseOwnerAttributionId: true,
+        createdAt: true,
+      },
+    });
+    if (pr) {
+      const { allocateConfirmedSale } = await import(
+        "../services/courseOwner.service.js"
+      );
+      await allocateConfirmedSale({
+        courseId: pr.courseId,
+        paymentChannel: "CLIQ",
+        paymentRequestId,
+        revenueAmount: pr.amount,
+        currency: pr.currency,
+        earningsBasis: "GROSS_COLLECTED",
+        proceedsVerified: true,
+        attributionId: pr.courseOwnerAttributionId,
+        occurredAt: new Date(),
+        attributionValidAt: pr.createdAt,
+      });
+    }
+  } catch (err) {
+    try {
+      await writeAuditLog({
+        actorId,
+        action: "COURSE_OWNER_ALLOCATION_FAILED",
+        entityType: "PaymentRequest",
+        entityId: paymentRequestId,
+        metadata: { message: err instanceof Error ? err.message : String(err) },
+        req,
+      });
+    } catch {
+      // Payment approval stays committed.
+    }
+  }
+
   res.status(200).json({
     success: true,
     data: {
@@ -343,6 +459,7 @@ export async function approvePaymentRequestAdmin(
         slug: out.course.slug,
         pricingType: out.course.pricingType,
       },
+      referralCommission,
     },
   });
 }

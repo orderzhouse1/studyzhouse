@@ -93,6 +93,9 @@ export function ttlMsForStudentGet(path: string): number | null {
   if (base.startsWith("/student/payment-requests")) return 30_000;
   if (base.startsWith("/courses")) return 45_000;
   if (/^\/student\/courses\/[^/]+\/learn$/.test(base)) return 25_000;
+  if (/^\/student\/courses\/[^/]+\/assessments\/progress$/.test(base)) {
+    return 20_000;
+  }
   return null;
 }
 

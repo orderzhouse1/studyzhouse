@@ -187,7 +187,7 @@ export async function resolveGoogleAuthUser(
       userId: existingOAuth.user.id,
       role: existingOAuth.user.role,
       isNewUser: false,
-      redirectPath: studentHomePath(next),
+      redirectPath: await courseOwnerHome(existingOAuth.user.id, next),
     };
   }
 
@@ -232,7 +232,7 @@ export async function resolveGoogleAuthUser(
       userId: byEmail.id,
       role: byEmail.role,
       isNewUser: false,
-      redirectPath: studentHomePath(next),
+      redirectPath: await courseOwnerHome(byEmail.id, next),
     };
   }
 
@@ -277,6 +277,14 @@ export async function resolveGoogleAuthUser(
     userId: user.id,
     role: user.role,
     isNewUser: true,
-    redirectPath: studentHomePath(next),
+    redirectPath: await courseOwnerHome(user.id, next),
   };
+}
+
+async function courseOwnerHome(userId: string, next?: string): Promise<string> {
+  const profile = await prisma.courseOwnerProfile.findUnique({
+    where: { userId },
+    select: { status: true },
+  });
+  return studentHomePath(next, profile?.status === "ACTIVE");
 }

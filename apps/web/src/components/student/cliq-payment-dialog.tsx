@@ -129,6 +129,11 @@ export function CliqPaymentDialog({
         proofImageBase64 = await fileToDataUrl(proofFile);
       }
 
+      const referralCode =
+        typeof window !== "undefined"
+          ? window.localStorage.getItem("szh_ref_code")?.trim() || undefined
+          : undefined;
+
       await studentFetchJson<{ success: true }>("/student/payment-requests", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -138,6 +143,9 @@ export function CliqPaymentDialog({
           paymentReference: ref.length >= 4 ? ref : undefined,
           note: note.length > 0 ? note : undefined,
           proofImageBase64,
+          ...(referralCode && referralCode.length >= 8
+            ? { referralCode }
+            : {}),
         }),
       });
 

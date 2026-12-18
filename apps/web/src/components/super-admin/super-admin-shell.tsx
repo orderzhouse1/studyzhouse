@@ -2,6 +2,7 @@
 
 import {
   Crown,
+  Gift,
   LayoutDashboard,
   ScrollText,
   Settings,
@@ -16,6 +17,7 @@ import { cn } from "@/lib/utils";
 const NAV = [
   { href: "/super-admin", label: "نظرة عامة", icon: LayoutDashboard },
   { href: "/super-admin/admins", label: "الأدمنز", icon: Users },
+  { href: "/super-admin/referrals", label: "الإحالات", icon: Gift },
   { href: "/super-admin/audit-logs", label: "سجل العمليات", icon: ScrollText },
   { href: "/super-admin/settings", label: "الإعدادات", icon: Settings },
 ] as const;

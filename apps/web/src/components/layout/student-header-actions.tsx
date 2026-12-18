@@ -2,8 +2,10 @@
 
 import type { AuthUser } from "@studyhouse/shared";
 import {
+  Award,
   Bell,
   Bookmark,
+  Gift,
   HelpCircle,
   Loader2,
   LogOut,
@@ -31,6 +33,8 @@ const MENU_LINKS: Array<{
   icon: React.ElementType;
 }> = [
   { href: "/student/profile", label: "الملف الشخصي", icon: User },
+  { href: "/student/certificates", label: "شهاداتي", icon: Award },
+  { href: "/student/referrals", label: "أرباحي من الإحالات", icon: Gift },
   { href: "/student/help", label: "مركز التعليمات", icon: HelpCircle },
   { href: "/student/settings", label: "الإعدادات", icon: Settings },
   { href: "/student/notifications", label: "الإشعارات", icon: Bell },
@@ -288,6 +292,15 @@ export function StudentHeaderActions({
             ) : null}
 
             <nav className="py-1" aria-label="قائمة الحساب">
+              {user?.courseOwnerActive ? (
+                <Link
+                  href="/course-owner"
+                  className="flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-semibold text-primary hover:bg-primary/10"
+                  onClick={closeAll}
+                >
+                  لوحة مالك الدورة
+                </Link>
+              ) : null}
               {MENU_LINKS.map(({ href, label, icon: Icon }) => (
                 <Link
                   key={href}

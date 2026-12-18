@@ -1,5 +1,5 @@
 /** Allowed post-login redirect paths (must match web safeInternalNext). */
-const ALLOWED_PREFIXES = ["/student", "/admin", "/super-admin"] as const;
+const ALLOWED_PREFIXES = ["/student", "/admin", "/super-admin", "/course-owner"] as const;
 
 export function safeOAuthNext(path: string | undefined): string | undefined {
   if (!path) return undefined;
@@ -11,6 +11,6 @@ export function safeOAuthNext(path: string | undefined): string | undefined {
   return ok ? path : undefined;
 }
 
-export function studentHomePath(next?: string): string {
-  return safeOAuthNext(next) ?? "/student";
+export function studentHomePath(next?: string, courseOwnerActive = false): string {
+  return safeOAuthNext(next) ?? (courseOwnerActive ? "/course-owner" : "/student");
 }

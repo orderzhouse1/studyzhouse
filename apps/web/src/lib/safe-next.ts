@@ -1,4 +1,4 @@
-const ALLOWED_PREFIXES = ["/student", "/admin", "/super-admin"] as const;
+const ALLOWED_PREFIXES = ["/student", "/admin", "/super-admin", "/course-owner"] as const;
 
 export function safeInternalNext(path: string | null): string | null {
   if (!path) return null;
@@ -11,8 +11,9 @@ export function safeInternalNext(path: string | null): string | null {
     : null;
 }
 
-export function defaultHomeForRole(role: string): string {
+export function defaultHomeForRole(role: string, courseOwnerActive = false): string {
   if (role === "SUPER_ADMIN") return "/super-admin";
   if (role === "ADMIN") return "/admin";
+  if (courseOwnerActive) return "/course-owner";
   return "/student";
 }

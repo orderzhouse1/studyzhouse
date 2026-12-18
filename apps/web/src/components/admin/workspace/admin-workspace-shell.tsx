@@ -25,7 +25,7 @@ const WORKSPACE_SIDEBAR_CLASS =
 /** عناصر الشريط السفلي على الجوال — الأهم أولاً */
 const MOBILE_BOTTOM_IDS: Record<WorkspaceRole, string[]> = {
   admin: ["dash", "courses", "students", "payments"],
-  "super-admin": ["dash", "admins", "audit", "settings"],
+  "super-admin": ["dash", "admins", "assessment-results", "settings"],
 };
 
 function pickMobileBottomNav(

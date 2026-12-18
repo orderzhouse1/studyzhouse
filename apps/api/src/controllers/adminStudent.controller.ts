@@ -545,6 +545,33 @@ export async function revokeStudentEnrollmentAdmin(
     req,
   });
 
+  try {
+    const { reverseCommissionForEnrollment } = await import(
+      "../services/referral.service.js"
+    );
+    await reverseCommissionForEnrollment({
+      enrollmentId: updated.id,
+      reason: "ENROLLMENT_REVOKED",
+      actorId: actorId ?? null,
+    });
+  } catch {
+    // Reversal best-effort; enrollment revoke already succeeded.
+  }
+
+  try {
+    const { reverseAllocationsForEnrollment } = await import(
+      "../services/courseOwner.service.js"
+    );
+    await reverseAllocationsForEnrollment({
+      studentId,
+      courseId: updated.courseId,
+      enrollmentId: updated.id,
+      actorId: actorId ?? null,
+    });
+  } catch {
+    // Course-owner reversal must not undo the enrollment revoke.
+  }
+
   await createNotification({
     userId: studentId,
     type: "COURSE_REVOKED",

@@ -4,6 +4,7 @@ import { Loader2, Sparkles, Video, X } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useId, useMemo, useState } from "react";
 
+import { AdminAssessmentTab } from "@/components/admin/assessments/admin-assessment-tab";
 import {
   AdminLessonsPopup,
   type DraftLesson,
@@ -351,6 +352,11 @@ export function AdminCourseComposer({
   const [publishMissing, setPublishMissing] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [savedCourseId, setSavedCourseId] = useState<string | null>(null);
+  const [composerTab, setComposerTab] = useState<"details" | "assessments">(
+    "details",
+  );
+
+  const assessmentCourseId = editCourseId ?? courseId;
 
   const patchForm = useCallback(
     (patch: Partial<CourseFormState>) => {
@@ -378,6 +384,10 @@ export function AdminCourseComposer({
       cancelled = true;
     };
   }, []);
+
+  useEffect(() => {
+    setComposerTab("details");
+  }, [editCourseId]);
 
   useEffect(() => {
     if (!editCourseId) {
@@ -910,6 +920,43 @@ export function AdminCourseComposer({
       </div>
 
       <div className="space-y-3 px-3 py-3">
+        {isEditMode && assessmentCourseId ? (
+          <div
+            className="flex gap-1 rounded-lg bg-muted/40 p-1"
+            role="tablist"
+            aria-label="أقسام تعديل الكورس"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={composerTab === "details"}
+              className={cn(
+                "flex-1 rounded-md px-2.5 py-1.5 text-[0.6875rem] font-semibold transition",
+                composerTab === "details"
+                  ? "bg-card text-heading shadow-sm"
+                  : "text-muted-foreground hover:text-heading",
+              )}
+              onClick={() => setComposerTab("details")}
+            >
+              بيانات الكورس
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={composerTab === "assessments"}
+              className={cn(
+                "flex-1 rounded-md px-2.5 py-1.5 text-[0.6875rem] font-semibold transition",
+                composerTab === "assessments"
+                  ? "bg-card text-heading shadow-sm"
+                  : "text-muted-foreground hover:text-heading",
+              )}
+              onClick={() => setComposerTab("assessments")}
+            >
+              الاختبارات
+            </button>
+          </div>
+        ) : null}
+
         {loadingCourse ? (
           <div className="space-y-2 py-6">
             {Array.from({ length: 4 }).map((_, i) => (
@@ -921,7 +968,7 @@ export function AdminCourseComposer({
           </div>
         ) : null}
 
-        {fieldError ? (
+        {fieldError && composerTab === "details" ? (
           <div className="rounded-md border border-destructive/25 bg-destructive/5 px-2.5 py-1.5 text-[0.6875rem] text-destructive">
             <p>{fieldError}</p>
             {publishMissing.length > 0 ? (
@@ -934,7 +981,14 @@ export function AdminCourseComposer({
           </div>
         ) : null}
 
-        {!loadingCourse ? (
+        {!loadingCourse &&
+        isEditMode &&
+        composerTab === "assessments" &&
+        assessmentCourseId ? (
+          <AdminAssessmentTab courseId={assessmentCourseId} />
+        ) : null}
+
+        {!loadingCourse && composerTab === "details" ? (
           <>
         <AdminLessonsPopup
           open={lessonsOpen}

@@ -33,7 +33,10 @@ import {
   getCourseRatingSummaries,
   getCourseRatingSummary,
 } from "../services/courseReview.service.js";
-import { enforcePublishReadinessForAdminCourse } from "../services/coursePublishGuard.service.js";
+import {
+  assertNotSyntheticPublicCourse,
+  enforcePublishReadinessForAdminCourse,
+} from "../services/coursePublishGuard.service.js";
 import type {
   CourseCreateBody,
   CourseUpdateBody,
@@ -357,6 +360,20 @@ export async function createCourseAdmin(req: Request, res: Response): Promise<vo
     ? body.slug.trim()
     : slugFromTitle(body.title);
   const slug = await uniqueCourseSlug(baseSlug);
+
+  // Block creating already-published synthetic fixtures on production
+  // (bypasses POST .../publish if status=PUBLISHED at create time).
+  if (body.status === CourseStatus.PUBLISHED) {
+    const actor = await prisma.user.findUnique({
+      where: { id: auth.userId },
+      select: { email: true },
+    });
+    assertNotSyntheticPublicCourse({
+      title: body.title.trim(),
+      slug,
+      actorEmail: actor?.email ?? null,
+    });
+  }
 
   const thumb =
     body.thumbnailUrl && body.thumbnailUrl.length > 0

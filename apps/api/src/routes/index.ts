@@ -25,6 +25,17 @@ import { mobileAppleIapRouter } from "./mobileAppleIap.routes.js";
 import { studentRouter } from "./student.routes.js";
 import { mobilePushRouter } from "./mobilePush.routes.js";
 import { superAdminRouter } from "./superAdmin.routes.js";
+import { adminAssessmentsRouter } from "./adminAssessments.routes.js";
+import { adminCertificatesRouter } from "./adminCertificates.routes.js";
+import { publicCertificatesRouter } from "./publicCertificates.routes.js";
+import {
+  adminReferralsRouter,
+  referralsPublicRouter,
+  studentReferralsRouter,
+} from "./referral.routes.js";
+import { adminStudentProgressRouter } from "./adminStudentProgress.routes.js";
+import { adminCourseOwnerRouter } from "./adminCourseOwner.routes.js";
+import { courseOwnerPublicRouter, courseOwnerRouter } from "./courseOwner.routes.js";
 
 const ADMIN_ACCESS_ROLES = [UserRole.ADMIN, UserRole.SUPER_ADMIN] as const;
 const STUDENT_ONLY = [UserRole.STUDENT] as const;
@@ -37,6 +48,8 @@ export function createApiRouter(): Router {
   router.use(`${base}/health`, healthRouter);
   router.use(`${base}/auth`, authRouter);
   router.use(`${base}/marketing`, marketingPublicRouter);
+  router.use(`${base}/public/certificates`, publicCertificatesRouter);
+  router.use(`${base}/referrals`, referralsPublicRouter);
 
   router.use(`${base}/categories`, categoriesPublicRouter);
   router.use(
@@ -118,11 +131,27 @@ export function createApiRouter(): Router {
   );
 
   router.use(
+    `${base}/admin`,
+    requireAuth,
+    requireRole(ADMIN_ACCESS_ROLES),
+    adminAssessmentsRouter,
+  );
+
+  router.use(
+    `${base}/admin/certificates`,
+    requireAuth,
+    requireRole(ADMIN_ACCESS_ROLES),
+    adminCertificatesRouter,
+  );
+
+  router.use(
     `${base}/student`,
     requireAuth,
     requireRole(STUDENT_ONLY),
     studentRouter,
   );
+
+  router.use(`${base}/student/referrals`, studentReferralsRouter);
 
   router.use(`${base}/mobile/iap/apple`, mobileAppleIapRouter);
 
@@ -138,6 +167,37 @@ export function createApiRouter(): Router {
     requireAuth,
     requireRole(SUPER_ADMIN_ONLY),
     superAdminRouter,
+  );
+
+  router.use(`${base}/course-owner`, courseOwnerPublicRouter);
+  router.use(
+    `${base}/course-owner`,
+    requireAuth,
+    requireRole(STUDENT_ONLY),
+    courseOwnerRouter,
+  );
+
+  router.use(`${base}/super-admin/referrals`, adminReferralsRouter);
+
+  router.use(
+    `${base}/admin/course-owners`,
+    requireAuth,
+    requireRole(ADMIN_ACCESS_ROLES),
+    adminCourseOwnerRouter,
+  );
+
+  router.use(
+    `${base}/super-admin/course-owners`,
+    requireAuth,
+    requireRole(SUPER_ADMIN_ONLY),
+    adminCourseOwnerRouter,
+  );
+
+  router.use(
+    `${base}/super-admin`,
+    requireAuth,
+    requireRole(SUPER_ADMIN_ONLY),
+    adminStudentProgressRouter,
   );
 
   return router;

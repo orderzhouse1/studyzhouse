@@ -1,5 +1,3 @@
-import path from "node:path";
-
 import cookieParser from "cookie-parser";
 import cors from "cors";
 import express, { type Express } from "express";
@@ -9,6 +7,7 @@ import { loadEnv } from "./config/env.js";
 import { createRedisClient } from "./lib/redis.js";
 import { errorHandler } from "./middlewares/errorHandler.js";
 import { notFoundHandler } from "./middlewares/notFound.js";
+import { getAssessmentSubmissionsDir } from "./lib/fileObjectStorage.js";
 import { getCourseThumbnailsDir } from "./lib/courseThumbnailStorage.js";
 import { getLessonResourcesDir } from "./lib/lessonResourceStorage.js";
 import { getPaymentProofsDir } from "./lib/paymentProofStorage.js";
@@ -43,7 +42,8 @@ export function createApp(): Express {
     }),
   );
 
-  app.use(express.json({ limit: "8mb" }));
+  // 28mb supports ~20MB base64 assessment submission attachments
+  app.use(express.json({ limit: "28mb" }));
   app.use(cookieParser());
 
   app.use(
@@ -66,6 +66,14 @@ export function createApp(): Express {
     "/api/v1/uploads/lesson-resources",
     express.static(getLessonResourcesDir(), {
       maxAge: "30d",
+      index: false,
+    }),
+  );
+
+  app.use(
+    "/api/v1/uploads/assessment-submissions",
+    express.static(getAssessmentSubmissionsDir(), {
+      maxAge: "7d",
       index: false,
     }),
   );

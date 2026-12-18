@@ -1,0 +1,4 @@
+# Private assessment assignment PDFs (never serve publicly).
+# Files are stored as: {assessmentId}/{uuid}.pdf
+*
+!.gitignore

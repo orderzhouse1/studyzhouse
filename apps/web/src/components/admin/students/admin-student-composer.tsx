@@ -1,12 +1,22 @@
 "use client";
 
-import { BookOpen, Loader2, ShieldOff, Sparkles, UserPen, X } from "lucide-react";
+import {
+  BookOpen,
+  Loader2,
+  Settings2,
+  ShieldOff,
+  Sparkles,
+  UserPen,
+  X,
+} from "lucide-react";
 import { useCallback, useEffect, useId, useState } from "react";
 
+import { AdminStudentProgressDrawer } from "@/components/admin/students/admin-student-progress-drawer";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { fetchMe } from "@/lib/auth-api";
 import { AdminApiError, adminFetchJson } from "@/lib/courses-client-api";
 import { cn } from "@/lib/utils";
 import type { StudentProfileDto } from "@studyhouse/shared";
@@ -123,6 +133,11 @@ export function AdminStudentComposer({
   const [enrollCourseId, setEnrollCourseId] = useState("");
   const [enrolling, setEnrolling] = useState(false);
   const [busyEnrollmentId, setBusyEnrollmentId] = useState<string | null>(null);
+  const [isSuperAdmin, setIsSuperAdmin] = useState(false);
+  const [progressEnrollment, setProgressEnrollment] = useState<{
+    id: string;
+    title: string;
+  } | null>(null);
 
   const [busy, setBusy] = useState(false);
   const [fieldError, setFieldError] = useState<string | null>(null);
@@ -130,6 +145,16 @@ export function AdminStudentComposer({
   const [savedPasswordHint, setSavedPasswordHint] = useState<string | null>(
     null,
   );
+
+  useEffect(() => {
+    let cancelled = false;
+    void fetchMe().then((user) => {
+      if (!cancelled) setIsSuperAdmin(user?.role === "SUPER_ADMIN");
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const loadDetail = useCallback(async (): Promise<void> => {
     if (!editStudentId) return;
@@ -676,28 +701,52 @@ export function AdminStudentComposer({
                             {row.totalLessons} درسًا · {row.progressPercent}%
                           </p>
                         </div>
-                        {row.status === "ACTIVE" ? (
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            className="h-7 shrink-0 rounded-md border-red-200 px-2 text-[0.625rem] text-red-800 hover:bg-red-50"
-                            disabled={busyEnrollmentId === row.id}
-                            onClick={() => void revokeEnrollment(row.id)}
-                          >
-                            {busyEnrollmentId === row.id ? (
-                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                            ) : (
-                              <>
-                                <ShieldOff
-                                  className="me-1 h-3.5 w-3.5"
-                                  aria-hidden
-                                />
-                                إلغاء التسجيل
-                              </>
-                            )}
-                          </Button>
-                        ) : null}
+                        <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                          {isSuperAdmin &&
+                          (row.status === "ACTIVE" ||
+                            row.status === "COMPLETED") ? (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              className="h-7 rounded-md px-2 text-[0.625rem]"
+                              onClick={() =>
+                                setProgressEnrollment({
+                                  id: row.id,
+                                  title: row.course.title,
+                                })
+                              }
+                            >
+                              <Settings2
+                                className="me-1 h-3.5 w-3.5"
+                                aria-hidden
+                              />
+                              إدارة التقدم
+                            </Button>
+                          ) : null}
+                          {row.status === "ACTIVE" ? (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              className="h-7 rounded-md border-red-200 px-2 text-[0.625rem] text-red-800 hover:bg-red-50"
+                              disabled={busyEnrollmentId === row.id}
+                              onClick={() => void revokeEnrollment(row.id)}
+                            >
+                              {busyEnrollmentId === row.id ? (
+                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              ) : (
+                                <>
+                                  <ShieldOff
+                                    className="me-1 h-3.5 w-3.5"
+                                    aria-hidden
+                                  />
+                                  إلغاء التسجيل
+                                </>
+                              )}
+                            </Button>
+                          ) : null}
+                        </div>
                       </li>
                     ))}
                   </ul>
@@ -707,6 +756,17 @@ export function AdminStudentComposer({
           </>
         ) : null}
       </div>
+
+      {isSuperAdmin && editStudentId && progressEnrollment ? (
+        <AdminStudentProgressDrawer
+          open
+          studentId={editStudentId}
+          enrollmentId={progressEnrollment.id}
+          courseTitle={progressEnrollment.title}
+          onClose={() => setProgressEnrollment(null)}
+          onChanged={() => void loadDetail()}
+        />
+      ) : null}
     </section>
   );
 }

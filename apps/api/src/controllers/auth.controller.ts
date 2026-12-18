@@ -16,14 +16,17 @@ import {
 
 import { loadEnv } from "../config/env.js";
 
-function mapPublicUser(user: {
-  id: string;
-  fullName: string;
-  email: string;
-  role: import("@prisma/client").UserRole;
-  avatarUrl: string | null;
-  status: UserStatus;
-}) {
+function mapPublicUser(
+  user: {
+    id: string;
+    fullName: string;
+    email: string;
+    role: import("@prisma/client").UserRole;
+    avatarUrl: string | null;
+    status: UserStatus;
+  },
+  courseOwnerActive = false,
+) {
   return authUserSchema.parse({
     id: user.id,
     fullName: user.fullName,
@@ -31,6 +34,7 @@ function mapPublicUser(user: {
     role: user.role,
     avatarUrl: user.avatarUrl,
     status: user.status,
+    courseOwnerActive,
   });
 }
 
@@ -129,6 +133,17 @@ export async function login(req: Request, res: Response): Promise<void> {
     return;
   }
 
+  let courseOwnerActive = false;
+  try {
+    const { bindCourseOwnerVisitor, isCourseOwnerActive } = await import(
+      "../services/courseOwner.service.js"
+    );
+    courseOwnerActive = await isCourseOwnerActive(user.id);
+    await bindCourseOwnerVisitor(user.id, req);
+  } catch {
+    courseOwnerActive = false;
+  }
+
   const token = await signAccessToken({ userId: user.id, role: user.role });
   const maxAge = parseDurationToMs(env.JWT_EXPIRES_IN);
 
@@ -147,7 +162,7 @@ export async function login(req: Request, res: Response): Promise<void> {
     req,
   });
 
-  const safeUser = mapPublicUser(user);
+  const safeUser = mapPublicUser(user, courseOwnerActive);
 
   res.status(200).json({
     success: true,
@@ -192,8 +207,16 @@ export async function me(req: Request, res: Response): Promise<void> {
     return;
   }
 
+  let courseOwnerActive = false;
+  try {
+    const { isCourseOwnerActive } = await import("../services/courseOwner.service.js");
+    courseOwnerActive = await isCourseOwnerActive(user.id);
+  } catch {
+    courseOwnerActive = false;
+  }
+
   res.status(200).json({
     success: true,
-    data: { user: mapPublicUser(user) },
+    data: { user: mapPublicUser(user, courseOwnerActive) },
   });
 }
