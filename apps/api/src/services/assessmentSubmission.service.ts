@@ -417,6 +417,7 @@ export async function getStudentSubmissionFileDownload(
       return {
         mode: "redirect" as const,
         url: fileUrl,
+        fileKey,
         fileName: fileName ?? "file",
         mimeType: mimeType ?? "application/octet-stream",
       };
@@ -426,6 +427,7 @@ export async function getStudentSubmissionFileDownload(
       return {
         mode: "redirect" as const,
         url: fileUrl,
+        fileKey,
         fileName: fileName ?? "file",
         mimeType: mimeType ?? "application/octet-stream",
       };

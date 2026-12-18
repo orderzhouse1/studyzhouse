@@ -7,10 +7,8 @@ import { loadEnv } from "./config/env.js";
 import { createRedisClient } from "./lib/redis.js";
 import { errorHandler } from "./middlewares/errorHandler.js";
 import { notFoundHandler } from "./middlewares/notFound.js";
-import { getAssessmentSubmissionsDir } from "./lib/fileObjectStorage.js";
 import { getCourseThumbnailsDir } from "./lib/courseThumbnailStorage.js";
 import { getLessonResourcesDir } from "./lib/lessonResourceStorage.js";
-import { getPaymentProofsDir } from "./lib/paymentProofStorage.js";
 import { createApiRouter } from "./routes/index.js";
 
 export function createApp(): Express {
@@ -46,14 +44,7 @@ export function createApp(): Express {
   app.use(express.json({ limit: "28mb" }));
   app.use(cookieParser());
 
-  app.use(
-    "/api/v1/uploads/payment-proofs",
-    express.static(getPaymentProofsDir(), {
-      maxAge: "7d",
-      index: false,
-    }),
-  );
-
+  // Receipts and student submissions are private: served only by authenticated routes.
   app.use(
     "/api/v1/uploads/course-thumbnails",
     express.static(getCourseThumbnailsDir(), {
@@ -66,14 +57,6 @@ export function createApp(): Express {
     "/api/v1/uploads/lesson-resources",
     express.static(getLessonResourcesDir(), {
       maxAge: "30d",
-      index: false,
-    }),
-  );
-
-  app.use(
-    "/api/v1/uploads/assessment-submissions",
-    express.static(getAssessmentSubmissionsDir(), {
-      maxAge: "7d",
       index: false,
     }),
   );

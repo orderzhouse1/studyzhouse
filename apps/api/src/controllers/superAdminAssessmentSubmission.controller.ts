@@ -12,6 +12,7 @@ import {
 } from "@studyhouse/shared";
 
 import { AppError } from "../lib/AppError.js";
+import { sendSubmissionFile } from "../lib/sendSubmissionFile.js";
 import * as superAdminSubmissionService from "../services/superAdminAssessmentSubmission.service.js";
 
 function requireUserId(req: Request): string {
@@ -78,9 +79,5 @@ export async function downloadAdminSubmissionFileHandler(
       submissionId,
       kind,
     );
-  if (file.mode === "redirect") {
-    res.redirect(file.url);
-    return;
-  }
-  res.download(file.absolutePath, file.fileName);
+  await sendSubmissionFile(res, file);
 }

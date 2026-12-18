@@ -364,6 +364,7 @@ export async function getAdminSubmissionFileDownload(
       return {
         mode: "redirect" as const,
         url: fileUrl,
+        fileKey,
         fileName: fileName ?? "file",
         mimeType: mimeType ?? "application/octet-stream",
       };

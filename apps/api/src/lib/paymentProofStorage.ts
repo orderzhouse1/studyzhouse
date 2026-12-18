@@ -16,6 +16,24 @@ export function getPaymentProofsDir(): string {
   return path.join(process.cwd(), "uploads", "payment-proofs");
 }
 
+const PROOF_FILE_RE = /^[0-9a-f-]{36}\.(jpg|png|webp)$/i;
+
+const EXT_TO_MIME: Record<string, string> = {
+  jpg: "image/jpeg",
+  png: "image/png",
+  webp: "image/webp",
+};
+
+/** Maps a stored proof URL to its local file; null unless we generated the name. */
+export function resolvePaymentProofFile(
+  proofImageUrl: string | null | undefined,
+): { path: string; mime: string } | null {
+  const name = proofImageUrl?.split("/").pop() ?? "";
+  const ext = PROOF_FILE_RE.exec(name)?.[1]?.toLowerCase();
+  if (!ext) return null;
+  return { path: path.join(getPaymentProofsDir(), name), mime: EXT_TO_MIME[ext]! };
+}
+
 export async function savePaymentProofBase64(
   dataUrl: string,
 ): Promise<string> {

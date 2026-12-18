@@ -190,6 +190,36 @@ export async function storeAssessmentSubmissionFile(input: {
   return saveLocal(buf, name, mime);
 }
 
+const REMOTE_FETCH_TIMEOUT_MS = 30_000;
+
+/**
+ * Reads a stored Cloudinary object through a short-lived signed URL. The plain
+ * delivery URL must not reach clients: it is public, and Cloudinary blocks it
+ * for PDFs.
+ */
+export async function fetchCloudinarySubmissionFile(
+  fileUrl: string,
+  fileKey: string,
+): Promise<Buffer> {
+  ensureCloudinaryConfig();
+  const pathname = new URL(fileUrl).pathname;
+  const resourceType = pathname.split("/")[2] ?? "raw";
+  const format =
+    resourceType === "raw" ? "" : path.extname(pathname).slice(1);
+  const signed = cloudinary.utils.private_download_url(fileKey, format, {
+    resource_type: resourceType,
+    type: "upload",
+    expires_at: Math.floor(Date.now() / 1000) + 60,
+  });
+  const response = await fetch(signed, {
+    signal: AbortSignal.timeout(REMOTE_FETCH_TIMEOUT_MS),
+  }).catch(() => null);
+  if (!response?.ok) {
+    throw new AppError("NOT_FOUND", "الملف غير متوفر حالياً.", 404);
+  }
+  return Buffer.from(await response.arrayBuffer());
+}
+
 export function resolveLocalAssessmentSubmissionPath(
   fileKey: string,
 ): string {
