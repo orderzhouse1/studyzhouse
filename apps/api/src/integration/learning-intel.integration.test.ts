@@ -308,6 +308,12 @@ describeIntegration("Learning intelligence (TEST_DATABASE_URL, mock AI provider)
     expect(ma.status).toBe(201);
     const task = await agents.admin.post(`${base}/admin/learning/practical-assignments/${assignmentId}/files/STUDENT_TASK`).set("Origin", O).send({ fileName: "task.pdf", dataUrl: await pdf("Task: write an SEO article about coffee benefits.") });
     expect(task.status).toBe(201);
+    const marked = await agents.admin.patch(`${base}/admin/learning/practical-assignments/${assignmentId}`).set("Origin", O).send({ evaluatorNotes: "DRAFT — ACADEMIC REVIEW REQUIRED" });
+    expect(marked.status).toBe(200);
+    const pDraft = await agents.admin.post(`${base}/admin/learning/practical-assignments/${assignmentId}/publish`).set("Origin", O);
+    expect(pDraft.status).toBe(400);
+    expect(JSON.stringify(pDraft.body)).toMatch(/academic_approval/);
+    expect((await agents.admin.patch(`${base}/admin/learning/practical-assignments/${assignmentId}`).set("Origin", O).send({ evaluatorNotes: null })).status).toBe(200);
     const p3 = await agents.admin.post(`${base}/admin/learning/practical-assignments/${assignmentId}/publish`).set("Origin", O);
     expect(p3.status).toBe(200);
     expect(p3.body.data.status).toBe("PUBLISHED");

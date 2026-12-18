@@ -109,6 +109,13 @@ function serializeAdmin(a: AdminRow) {
   };
 }
 
+/** Generated academic drafts carry this marker until an administrator reviews and removes it. */
+export const ACADEMIC_DRAFT_MARKER = "DRAFT — ACADEMIC REVIEW REQUIRED";
+
+export function hasAcademicDraftMarker(a: { title: string; instructions: string; modelAnswerText: string | null; evaluatorNotes: string | null }): boolean {
+  return [a.title, a.instructions, a.modelAnswerText ?? "", a.evaluatorNotes ?? ""].some((s) => s.includes(ACADEMIC_DRAFT_MARKER));
+}
+
 export type ReadinessItem = { key: string; label: string; ok: boolean; detail?: string };
 
 export function readinessOf(a: AdminRow): { ready: boolean; items: ReadinessItem[] } {
@@ -122,6 +129,12 @@ export function readinessOf(a: AdminRow): { ready: boolean; items: ReadinessItem
     { key: "rubric", label: "معايير تقييم مجموعها 100", ok: rubricErrors.length === 0, detail: rubricErrors.join(" ") || undefined },
     { key: "pass_rule", label: "قاعدة نجاح صالحة", ok: a.passThreshold >= 0 && a.passThreshold < 100, detail: `النجاح عند درجة أعلى من ${a.passThreshold}.` },
     { key: "formats", label: "صيغ تسليم مدعومة", ok: a.allowedFormats.length > 0 || a.allowTextResponse },
+    {
+      key: "academic_approval",
+      label: "اعتماد أكاديمي للمسودة",
+      ok: !hasAcademicDraftMarker(a),
+      detail: `راجع المهمة والإجابة النموذجية ثم احذف العبارة "${ACADEMIC_DRAFT_MARKER}" من كل الحقول لاعتمادها.`,
+    },
   ];
   return { ready: items.every((i) => i.ok), items };
 }

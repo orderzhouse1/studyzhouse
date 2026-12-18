@@ -230,7 +230,7 @@ export const practicalApi = {
       dailyLimit: number;
     }>(`/evaluation-ops`),
   readiness: (courseIds?: string[]) =>
-    get<{ items: { course: { id: string; title: string; status: string; lessons: number }; qualificationEnabled: boolean; assignments: number; ready: number; published: number; awaitingModelAnswer: number }[] }>(
+    get<{ items: { course: { id: string; title: string; status: string; lessons: number }; qualificationEnabled: boolean; assignments: number; ready: number; published: number; awaitingModelAnswer: number; awaitingAcademicApproval?: number }[] }>(
       `/readiness${courseIds?.length ? `?courseIds=${courseIds.join(",")}` : ""}`,
     ),
   getPolicy: (courseId: string) => get<null | { enabled: boolean; requireAllRequiredTasks: boolean; requireLessonQuizzesPassed: boolean; requireFinalAssessment: boolean; minAverageScore: number | null; notes: string | null }>(`/courses/${courseId}/qualification-policy`),

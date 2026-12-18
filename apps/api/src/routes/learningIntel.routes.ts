@@ -353,6 +353,7 @@ adminLearningIntelRouter.get(
         ready: items.filter((i) => i.readiness.ready).length,
         published: items.filter((i) => i.status === "PUBLISHED").length,
         awaitingModelAnswer: items.filter((i) => !i.readiness.items.find((x) => x.key === "model_answer")?.ok).length,
+        awaitingAcademicApproval: items.filter((i) => !i.readiness.items.find((x) => x.key === "academic_approval")?.ok).length,
       });
     }
     ok(res, { items: out });
