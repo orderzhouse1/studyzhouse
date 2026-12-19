@@ -251,6 +251,7 @@ describeIntegration("Learning intelligence (TEST_DATABASE_URL, mock AI provider)
     const r = await agents.admin.get(`${base}/admin/learning/students/${ids.student}/report.csv`);
     expect(r.status).toBe(200);
     expect(r.text).toMatch(/not proof of attention/);
+    expect((await agents.admin.get(`${base}/admin/learning/students/not-a-student/report.csv`)).status).toBe(404);
     expect(await prisma.auditLog.count({ where: { actorId: ids.admin, action: "STUDENT_TRACKING_REPORT_EXPORTED" } })).toBe(1);
   });
 

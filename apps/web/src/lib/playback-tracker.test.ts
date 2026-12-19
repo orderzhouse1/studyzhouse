@@ -172,3 +172,15 @@ test("buffering closes the segment and is reported", () => {
   assert.ok(events.some((e) => e.type === "VIDEO_BUFFERING"));
   assert.equal(segments.length, 1);
 });
+
+test("exit after the player detached (reports 0) logs the last observed position", () => {
+  const h = harness();
+  h.t.onStateChange(1);
+  h.play(90);
+  h.seek(0); // detached iframe reports 0 during unmount
+  h.t.onExit();
+  const exit = h.all().events.find((e) => e.type === "LESSON_EXIT");
+  assert.ok(exit);
+  assert.ok((exit.position ?? 0) >= 89, `exit position ${exit.position}`);
+  assert.ok(coverage(h.all().segments) >= 89);
+});

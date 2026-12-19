@@ -170,6 +170,8 @@ adminLearningIntelRouter.get(
   asyncHandler(async (req, res) => {
     const studentId = p(req, "studentId");
     const q = timelineQuery.parse(req.query);
+    const student = await prisma.user.findFirst({ where: { id: studentId, role: UserRole.STUDENT }, select: { id: true } });
+    if (!student) throw new AppError("NOT_FOUND", "الطالب غير موجود.", 404);
     const { items } = await tracking.getStudentTimeline({ studentId, ...q, types: q.types?.split(",").filter(Boolean), limit: 5000, includeHeartbeats: q.heartbeats === "1" });
     await writeAuditLog({ actorId: uid(req), action: "STUDENT_TRACKING_REPORT_EXPORTED", entityType: "User", entityId: studentId, metadata: { format: "csv", rows: items.length, courseId: q.courseId ?? null, from: q.from ?? null, to: q.to ?? null }, req });
     res.setHeader("Content-Type", "text/csv; charset=utf-8");

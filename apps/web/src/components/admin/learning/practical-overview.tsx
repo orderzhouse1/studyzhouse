@@ -20,9 +20,9 @@ export function PracticalOverview({ root }: { root: "/admin" | "/super-admin" })
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    Promise.all([practicalApi.ops(), practicalApi.readiness()])
-      .then(([o, r]) => (setOps(o), setReady(r.items)))
-      .catch((e) => setError(e instanceof Error ? e.message : "تعذّر التحميل."));
+    const fail = (e: unknown) => setError(e instanceof Error ? e.message : "تعذّر التحميل.");
+    practicalApi.ops().then(setOps).catch(fail);
+    practicalApi.readiness().then((r) => setReady(r.items)).catch(fail);
     void adminFetchJson<{ data: { items: { id: string; title: string }[] } }>("/admin/courses?page=1&pageSize=100")
       .then((r) => setCourses(r.data.items))
       .catch(() => {});
@@ -78,7 +78,7 @@ export function PracticalOverview({ root }: { root: "/admin" | "/super-admin" })
           <Kpi label="الاستهلاك (30 يومًا)" value={`$${ops.last30Days.estimatedCostUsd.toFixed(2)}`} hint={`${ops.last30Days.inputTokens.toLocaleString()} إدخال · ${ops.last30Days.outputTokens.toLocaleString()} إخراج`} />
         </section>
       ) : (
-        <div className="h-24 animate-pulse rounded-xl bg-muted/30" />
+        <div className="h-24 animate-pulse rounded-xl bg-muted" aria-busy="true" aria-label="جارٍ التحميل" />
       )}
 
       <AiActivationCard canEdit={root === "/super-admin"} onChanged={() => void practicalApi.ops().then(setOps).catch(() => {})} />

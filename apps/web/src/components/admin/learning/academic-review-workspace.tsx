@@ -100,7 +100,7 @@ export function AcademicReviewWorkspace({ root }: { root: "/admin" | "/super-adm
 
       {data ? (
         <>
-          <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+          <section className="grid grid-cols-2 gap-2 sm:grid-cols-3 sm:gap-3 lg:grid-cols-5">
             <Kpi label="الكورسات" value={totals.courses} />
             <Kpi label="إجمالي المهام" value={totals.total} />
             <Kpi label="معتمدة أكاديميًا" value={`${totals.approved} / ${totals.total}`} />
@@ -130,8 +130,13 @@ export function AcademicReviewWorkspace({ root }: { root: "/admin" | "/super-adm
             <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="بحث بعنوان المهمة أو الدرس" className="h-8 min-w-[14rem] rounded-xl border border-border bg-background px-2 text-xs" aria-label="بحث" />
           </div>
 
+          {data.every((c) => !c.assignments.some(match)) ? (
+            <p className="rounded-2xl border border-dashed border-border bg-card px-4 py-8 text-center text-sm text-muted-foreground">لا توجد مهام تطابق هذا التصنيف أو البحث.</p>
+          ) : null}
+
           {data.map((c) => {
             const rows = c.assignments.filter(match);
+            if (rows.length === 0 && (filter !== "all" || q.trim())) return null;
             const readyPct = c.total ? Math.round((c.approved / c.total) * 100) : 0;
             return (
               <section key={c.course.id} className="overflow-hidden rounded-2xl border border-border bg-card shadow-sm">

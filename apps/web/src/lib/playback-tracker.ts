@@ -222,7 +222,10 @@ export class PlaybackTracker {
 
   /** Page is going away (observed). Persists unsent data for the next visit. */
   onExit() {
-    const p = this.pos();
+    // On unmount the player iframe is often already detached and reports 0;
+    // fall back to the last observed position instead of logging a false "0:00".
+    const raw = this.pos();
+    const p = raw === 0 && this.lastPos > 0 ? this.lastPos : raw;
     if (this.playing) this.closeSegment(p);
     this.playing = false;
     this.emit("LESSON_EXIT", { position: p });
