@@ -1,7 +1,7 @@
 import { isPracticalPass } from "@studyhouse/shared";
 import { describe, expect, it } from "vitest";
 
-import { MockPracticalEvaluator, buildEvaluatorUserContent, resolvePracticalEvaluator } from "../services/practicalEvaluator.provider.js";
+import { GeminiPracticalEvaluator, MockPracticalEvaluator, OpenAiPracticalEvaluator, buildEvaluatorUserContent, resolvePracticalEvaluator } from "../services/practicalEvaluator.provider.js";
 import { CONTENT_WRITING_RUBRIC_TEMPLATES, InvalidAiResultError, scoreAiResult, validateRubric } from "./practicalScoring.js";
 
 const rubric = CONTENT_WRITING_RUBRIC_TEMPLATES.seo_article.criteria;
@@ -99,6 +99,20 @@ describe("prompt isolation", () => {
     expect(() => resolvePracticalEvaluator({ PRACTICAL_AI_PROVIDER: "mock", NODE_ENV: "production" } as NodeJS.ProcessEnv)).toThrow();
     expect(resolvePracticalEvaluator({ NODE_ENV: "production" } as NodeJS.ProcessEnv)).toBeNull();
     expect(resolvePracticalEvaluator({ NODE_ENV: "test", PRACTICAL_AI_PROVIDER: "mock" } as NodeJS.ProcessEnv)).toBeInstanceOf(MockPracticalEvaluator);
+  });
+
+  it("selects Gemini by default with dedicated config only, never falls back to OpenAI or the final-assessment key", () => {
+    const base = { NODE_ENV: "production" } as NodeJS.ProcessEnv;
+    // Final-assessment Gemini vars must not activate practical grading.
+    expect(resolvePracticalEvaluator({ ...base, GEMINI_API_KEY: "k", GEMINI_MODEL: "m" })).toBeNull();
+    // OpenAI configured but provider unset → Gemini (unconfigured) → disabled, no OpenAI fallback.
+    expect(resolvePracticalEvaluator({ ...base, OPENAI_API_KEY: "k", OPENAI_PRACTICAL_MODEL: "m" })).toBeNull();
+    // Key without explicit model → disabled (no hardcoded model).
+    expect(resolvePracticalEvaluator({ ...base, PRACTICAL_GEMINI_API_KEY: "k" })).toBeNull();
+    expect(resolvePracticalEvaluator({ ...base, PRACTICAL_GEMINI_API_KEY: "k", PRACTICAL_GEMINI_MODEL: "m" })).toBeInstanceOf(GeminiPracticalEvaluator);
+    expect(resolvePracticalEvaluator({ ...base, PRACTICAL_AI_PROVIDER: "openai", OPENAI_API_KEY: "k", OPENAI_PRACTICAL_MODEL: "m" })).toBeInstanceOf(OpenAiPracticalEvaluator);
+    expect(resolvePracticalEvaluator({ ...base, PRACTICAL_AI_PROVIDER: "disabled", PRACTICAL_GEMINI_API_KEY: "k", PRACTICAL_GEMINI_MODEL: "m" })).toBeNull();
+    expect(() => resolvePracticalEvaluator({ ...base, PRACTICAL_AI_PROVIDER: "other" })).toThrow();
   });
 
   it("injection attempt does not change the mock's scoring and is flagged", async () => {

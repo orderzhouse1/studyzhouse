@@ -219,6 +219,122 @@ export class OpenAiPracticalEvaluator implements PracticalEvaluatorProvider {
   }
 }
 
+/* ─────────────────────────── Gemini (primary) ─────────────────────────── */
+
+export type GeminiPracticalConfig = {
+  apiKey: string;
+  model: string;
+  timeoutMs: number;
+  maxOutputTokens: number;
+  thinkingLevel?: string;
+  inputUsdPerMTok?: number;
+  outputUsdPerMTok?: number;
+};
+
+const num = (v: string | undefined) => (v && v.trim() !== "" && Number.isFinite(Number(v)) ? Number(v) : undefined);
+
+/**
+ * Dedicated practical-assessment configuration. Deliberately does NOT fall back to
+ * GEMINI_API_KEY / GEMINI_MODEL (the final-assessment system), and has no default model:
+ * the model must be an explicitly configured, calibrated identifier.
+ */
+export function readGeminiPracticalConfig(env = process.env): GeminiPracticalConfig | null {
+  const apiKey = env.PRACTICAL_GEMINI_API_KEY?.trim();
+  const model = env.PRACTICAL_GEMINI_MODEL?.trim();
+  if (!apiKey || !model) return null;
+  return {
+    apiKey,
+    model,
+    timeoutMs: num(env.PRACTICAL_GEMINI_TIMEOUT_MS) ?? 120_000,
+    maxOutputTokens: num(env.PRACTICAL_GEMINI_MAX_OUTPUT_TOKENS) ?? 8000,
+    thinkingLevel: env.PRACTICAL_GEMINI_THINKING_LEVEL?.trim() || undefined,
+    inputUsdPerMTok: num(env.PRACTICAL_GEMINI_INPUT_USD_PER_MTOK),
+    outputUsdPerMTok: num(env.PRACTICAL_GEMINI_OUTPUT_USD_PER_MTOK),
+  };
+}
+
+/** Gemini's response schema subset: drop keywords it does not accept; the server re-validates strictly anyway. */
+function toGeminiSchema(s: unknown): unknown {
+  if (Array.isArray(s)) return s.map(toGeminiSchema);
+  if (s && typeof s === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(s)) if (k !== "additionalProperties") out[k] = toGeminiSchema(v);
+    return out;
+  }
+  return s;
+}
+
+export class GeminiPracticalEvaluator implements PracticalEvaluatorProvider {
+  readonly name = "gemini";
+  constructor(private readonly cfg: GeminiPracticalConfig) {}
+
+  async evaluate(input: EvaluationInput): Promise<ProviderOutput> {
+    const { GoogleGenAI, ApiError } = await import("@google/genai");
+    const ai = new GoogleGenAI({ apiKey: this.cfg.apiKey });
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), this.cfg.timeoutMs);
+    const started = Date.now();
+    let response;
+    try {
+      response = await ai.models.generateContent({
+        model: this.cfg.model,
+        contents: [{ role: "user", parts: [{ text: buildEvaluatorUserContent(input) }] }],
+        config: {
+          systemInstruction: EVALUATOR_SYSTEM_POLICY,
+          responseMimeType: "application/json",
+          responseJsonSchema: toGeminiSchema(buildResultJsonSchema(input.rubric.map((c) => c.key))),
+          maxOutputTokens: this.cfg.maxOutputTokens,
+          ...(this.cfg.thinkingLevel ? { thinkingConfig: { thinkingLevel: this.cfg.thinkingLevel as never } } : {}),
+          abortSignal: controller.signal,
+        },
+      });
+    } catch (e) {
+      if (e instanceof ApiError) {
+        const status = e.status ?? 0;
+        // 429 may be quota exhaustion (free-tier daily cap, or billing): retry later, never escalate to another provider.
+        if (status === 429 || status >= 500 || status === 408) throw new ProviderTransientError(`gemini ${status}`);
+        throw new ProviderPermanentError(`gemini ${status}: ${e.message.slice(0, 200)}`, `GEMINI_${status}`);
+      }
+      const msg = e instanceof Error ? e.message : "unknown provider error";
+      throw new ProviderTransientError(/abort/i.test(msg) ? "gemini timeout" : `gemini: ${msg.slice(0, 200)}`);
+    } finally {
+      clearTimeout(timer);
+    }
+
+    const cand = response.candidates?.[0];
+    const finish = String(cand?.finishReason ?? "");
+    if (finish === "SAFETY" || finish === "PROHIBITED_CONTENT" || finish === "BLOCKLIST" || response.promptFeedback?.blockReason) {
+      throw new ProviderPermanentError(`gemini blocked: ${finish || response.promptFeedback?.blockReason}`, "MODEL_REFUSAL");
+    }
+    if (finish === "MAX_TOKENS") throw new ProviderTransientError("incomplete: max_tokens");
+
+    let raw: unknown;
+    try {
+      raw = JSON.parse(response.text ?? "");
+    } catch {
+      throw new ProviderTransientError("malformed JSON output");
+    }
+    const u = response.usageMetadata;
+    const inTok = u?.promptTokenCount;
+    // Thinking tokens are billed as output tokens.
+    const outTok = u ? (u.candidatesTokenCount ?? 0) + (u.thoughtsTokenCount ?? 0) : undefined;
+    const cost =
+      inTok != null && outTok != null && this.cfg.inputUsdPerMTok != null && this.cfg.outputUsdPerMTok != null
+        ? Math.round(inTok * this.cfg.inputUsdPerMTok + outTok * this.cfg.outputUsdPerMTok)
+        : undefined;
+    return {
+      raw,
+      provider: this.name,
+      model: response.modelVersion ?? this.cfg.model,
+      isMock: false,
+      inputTokens: inTok,
+      outputTokens: outTok,
+      costMicroUsd: cost,
+      durationMs: Date.now() - started,
+    };
+  }
+}
+
 /* ─────────────────────────── Mock (tests / isolated dev only) ─────────────────────────── */
 
 /**
@@ -280,19 +396,32 @@ export class MockPracticalEvaluator implements PracticalEvaluatorProvider {
 
 export class EvaluatorNotConfiguredError extends Error {
   constructor() {
-    super("OpenAI evaluator is not configured (OPENAI_API_KEY / OPENAI_PRACTICAL_MODEL).");
+    super("Practical AI evaluator is not configured.");
     this.name = "EvaluatorNotConfiguredError";
   }
 }
 
-/** The mock is only ever selectable outside production. */
+/**
+ * Explicit single-provider selection via PRACTICAL_AI_PROVIDER = gemini | openai | mock | disabled.
+ * Unset defaults to gemini. There is never an automatic fallback to another (paid) provider.
+ * The mock is only ever selectable outside production.
+ */
 export function resolvePracticalEvaluator(env = process.env): PracticalEvaluatorProvider | null {
-  if (env.PRACTICAL_AI_PROVIDER === "mock") {
+  const which = (env.PRACTICAL_AI_PROVIDER?.trim().toLowerCase() || "gemini") as string;
+  if (which === "mock") {
     if (env.NODE_ENV === "production") {
       throw new Error("PRACTICAL_AI_PROVIDER=mock is forbidden in production.");
     }
     return new MockPracticalEvaluator();
   }
-  const cfg = readOpenAiConfig(env);
-  return cfg ? new OpenAiPracticalEvaluator(cfg) : null;
+  if (which === "disabled" || which === "off") return null;
+  if (which === "openai") {
+    const cfg = readOpenAiConfig(env);
+    return cfg ? new OpenAiPracticalEvaluator(cfg) : null;
+  }
+  if (which === "gemini") {
+    const cfg = readGeminiPracticalConfig(env);
+    return cfg ? new GeminiPracticalEvaluator(cfg) : null;
+  }
+  throw new Error(`Unknown PRACTICAL_AI_PROVIDER: ${which}`);
 }

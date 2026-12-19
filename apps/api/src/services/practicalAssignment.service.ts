@@ -321,6 +321,9 @@ export async function previewEvaluationAdmin(id: string, sampleText: string, act
   const rubricErrors = validateRubric(a.criteria);
   if (rubricErrors.length) throw new AppError("RUBRIC_INVALID", rubricErrors.join(" "), 400);
   const provider = getProviderOrThrow();
+  if (!provider.name.startsWith("mock") && (await reservePracticalBudget()) !== "ok") {
+    throw new AppError("AI_BUDGET_UNAVAILABLE", "ميزانية التقييم الآلي غير متاحة حاليًا.", 503);
+  }
   const rubric = a.criteria.map((c) => ({ key: c.key, title: c.title, description: c.description, satisfactory: c.satisfactory, maxPoints: c.maxPoints }));
   const modelAnswer = await buildModelAnswer(id, a.modelAnswerText);
   if (readableCharCount(modelAnswer) < 80) throw new AppError("MODEL_ANSWER_MISSING", "أضف الإجابة النموذجية قبل المعاينة.", 400);
@@ -339,7 +342,7 @@ export async function previewEvaluationAdmin(id: string, sampleText: string, act
 
 function getProviderOrThrow(): PracticalEvaluatorProvider {
   const p = resolvePracticalEvaluator();
-  if (!p) throw new AppError("AI_NOT_CONFIGURED", "التقييم الآلي غير مُفعّل بعد على الخادم (مفتاح OpenAI غير مضبوط).", 503);
+  if (!p) throw new AppError("AI_NOT_CONFIGURED", "التقييم الآلي غير مُفعّل بعد على الخادم.", 503);
   return p;
 }
 
@@ -583,6 +586,36 @@ export function dailyEvaluationLimit(env = process.env): number {
   return Number.isFinite(n) && n > 0 ? n : 500;
 }
 
+/**
+ * Cost guard, checked before every real provider call.
+ * PRACTICAL_AI_BILLING_MODE:
+ *   - "free" (default): unbilled quota only; the provider's own 429 defers jobs. Daily limit applies.
+ *   - "paid": requires per-token pricing and PRACTICAL_AI_MONTHLY_BUDGET_USD > 0. Spend this calendar
+ *     month (UTC) + a reservation for every RUNNING job (including this one) must fit in the budget.
+ *     Checked under a Postgres advisory lock so concurrent workers cannot over-commit.
+ */
+export type BudgetDecision = "ok" | "budget-exhausted" | "paid-not-authorized";
+export async function reservePracticalBudget(env = process.env): Promise<BudgetDecision> {
+  const mode = (env.PRACTICAL_AI_BILLING_MODE?.trim().toLowerCase() || "free") as string;
+  if (mode !== "paid") return "ok";
+  const budgetUsd = Number(env.PRACTICAL_AI_MONTHLY_BUDGET_USD);
+  const reserveUsd = Number(env.PRACTICAL_AI_RESERVE_USD_PER_EVAL) || 0.05;
+  const priced =
+    Number(env.PRACTICAL_GEMINI_INPUT_USD_PER_MTOK) > 0 || Number(env.OPENAI_INPUT_USD_PER_MTOK) > 0;
+  if (!(budgetUsd > 0) || !priced) return "paid-not-authorized";
+  const monthStart = new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), 1));
+  return prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(4207311)`;
+    const spent = await tx.practicalEvaluation.aggregate({
+      where: { createdAt: { gte: monthStart }, isMock: false },
+      _sum: { costMicroUsd: true },
+    });
+    const running = await tx.evaluationJob.count({ where: { status: EvaluationJobStatus.RUNNING } });
+    const committedMicro = (spent._sum.costMicroUsd ?? 0) + Math.max(1, running) * reserveUsd * 1_000_000;
+    return committedMicro <= budgetUsd * 1_000_000 ? "ok" : "budget-exhausted";
+  });
+}
+
 /** Process a claimed job. Provider failures never become academic failures. */
 export async function processJob(job: ClaimedJob, provider: PracticalEvaluatorProvider | null, workerId = WORKER_ID): Promise<string> {
   const sub = await prisma.practicalSubmission.findUnique({
@@ -610,6 +643,14 @@ export async function processJob(job: ClaimedJob, provider: PracticalEvaluatorPr
   if ((await prisma.practicalEvaluation.count({ where: { createdAt: { gte: since }, isMock: false } })) >= dailyEvaluationLimit()) {
     await finishJob({ status: EvaluationJobStatus.QUEUED, attempts: { decrement: 1 }, runAfter: new Date(Date.now() + 30 * 60_000), lastError: "DAILY_COST_LIMIT" });
     return "cost-limited";
+  }
+  if (!provider.name.startsWith("mock")) {
+    const budget = await reservePracticalBudget();
+    if (budget !== "ok") {
+      // Suspend safely: no provider call, no attempt consumed, no fallback provider.
+      await finishJob({ status: EvaluationJobStatus.QUEUED, attempts: { decrement: 1 }, runAfter: new Date(Date.now() + 60 * 60_000), lastError: budget === "budget-exhausted" ? "MONTHLY_BUDGET_EXHAUSTED" : "PAID_USAGE_NOT_AUTHORIZED" });
+      return budget;
+    }
   }
 
   await prisma.practicalSubmission.update({ where: { id: sub.id }, data: { status: PracticalSubmissionStatus.EVALUATING } });
@@ -816,6 +857,8 @@ export async function evaluationOpsSummary() {
       avgDurationMs: Math.round(evals._avg.durationMs ?? 0),
     },
     dailyLimit: dailyEvaluationLimit(),
+    billingMode: (process.env.PRACTICAL_AI_BILLING_MODE?.trim().toLowerCase() || "free"),
+    monthlyBudgetUsd: Number(process.env.PRACTICAL_AI_MONTHLY_BUDGET_USD) || 0,
   };
 }
 
