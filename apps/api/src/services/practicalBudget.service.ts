@@ -1,6 +1,7 @@
 import { EvaluationJobStatus } from "@prisma/client";
 
 import { prisma } from "../lib/prisma.js";
+import { activationGrants, getActivation } from "./practicalActivation.service.js";
 
 /**
  * Financial gate for real practical-AI provider calls. FAIL-CLOSED.
@@ -30,6 +31,23 @@ let inFlightPreviews = 0;
 export function billingStatus(env = process.env): "verified_free" | "verified_budget" | "unverified" {
   const s = env.PRACTICAL_AI_BILLING_STATUS?.trim().toLowerCase();
   return s === "verified_free" || s === "verified_budget" ? s : "unverified";
+}
+
+/**
+ * Effective billing authorization: the env status (ops override), otherwise the SUPER_ADMIN activation
+ * stored in the database (always budgeted mode; its budget can only lower the env ceiling).
+ */
+export async function effectiveBilling(
+  env = process.env,
+): Promise<{ status: "verified_free" | "verified_budget" | "unverified"; budgetUsd: number; source: "env" | "admin" | "none" }> {
+  const envStatus = billingStatus(env);
+  const envBudget = Number(env.PRACTICAL_AI_MONTHLY_BUDGET_USD);
+  if (envStatus !== "unverified") return { status: envStatus, budgetUsd: envBudget, source: "env" };
+  const a = await getActivation();
+  if (!activationGrants(a)) return { status: "unverified", budgetUsd: 0, source: "none" };
+  const adminBudget = Number(a.monthlyBudgetUsd);
+  const budgetUsd = envBudget > 0 ? Math.min(envBudget, adminBudget) : adminBudget;
+  return { status: "verified_budget", budgetUsd, source: "admin" };
 }
 
 function activeProviderPriced(env: NodeJS.ProcessEnv): boolean {
@@ -77,7 +95,7 @@ export async function reservePracticalBudget(
   env = process.env,
 ): Promise<{ decision: BudgetDecision; release: () => void }> {
   const noop = () => {};
-  const status = billingStatus(env);
+  const { status, budgetUsd } = await effectiveBilling(env);
   if (status === "unverified") return { decision: "billing-unverified", release: noop };
   if (status === "verified_free") {
     if (kind === "preview") {
@@ -86,7 +104,6 @@ export async function reservePracticalBudget(
     }
     return { decision: "ok", release: noop };
   }
-  const budgetUsd = Number(env.PRACTICAL_AI_MONTHLY_BUDGET_USD);
   const reserveUsd = Number(env.PRACTICAL_AI_RESERVE_USD_PER_EVAL);
   if (!(budgetUsd > 0) || !(reserveUsd > 0) || !activeProviderPriced(env)) {
     return { decision: "budget-misconfigured", release: noop };

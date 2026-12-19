@@ -46,6 +46,12 @@ export function PracticalCourseManager({ courseId, root }: { courseId: string; r
   const [selected, setSelected] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  // Deep link from the academic review workspace: ?assignment=<id>
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get("assignment");
+    if (id) setSelected(id);
+  }, []);
+
   const reload = useCallback(async () => {
     try {
       const [s, l] = await Promise.all([
@@ -224,6 +230,19 @@ function AssignmentEditor({ a, onSaved, lessons }: { a: AdminAssignment; onSaved
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
+          {a.readiness.items.some((i) => i.key === "academic_approval" && !i.ok) ? (
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={busy}
+              onClick={() =>
+                window.confirm("اعتماد هذه المهمة أكاديميًا؟ يؤكد هذا مراجعتك للتعليمات والإجابة النموذجية والمعايير. لن تُنشر حتى تضغط «نشر المهمة».") &&
+                void run(() => practicalApi.approveAcademic(a.id), "تم الاعتماد الأكاديمي. المهمة ما زالت مسودة حتى تنشرها.")
+              }
+            >
+              اعتماد أكاديمي
+            </Button>
+          ) : null}
           {a.status !== "PUBLISHED" ? (
             <Button size="sm" disabled={busy || !a.readiness.ready} onClick={() => void run(() => practicalApi.publish(a.id), "تم النشر. ستظهر المهمة للطلاب في صفحة الدرس.")}>
               نشر المهمة

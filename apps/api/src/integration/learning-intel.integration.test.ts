@@ -744,7 +744,7 @@ describeIntegration("Learning intelligence (TEST_DATABASE_URL, mock AI provider)
       process.env.OPENAI_API_KEY = "sk-fake-never-called";
       process.env.OPENAI_PRACTICAL_MODEL = "fake";
       process.env.PRACTICAL_AI_BILLING_STATUS = "verified_budget";
-      expect(svc.practicalAiAvailable()).toBe(false);
+      expect(await svc.practicalAiAvailable()).toBe(false);
       const list = await agents.student.get(`${base}/student/lessons/${lessonId}/practical-assignments`);
       expect(list.body.data.items.find((x: { id: string }) => x.id === assignmentId).evaluationAvailable).toBe(false);
       const before = await prisma.practicalSubmission.count({ where: { assignmentId } });
@@ -756,6 +756,102 @@ describeIntegration("Learning intelligence (TEST_DATABASE_URL, mock AI provider)
       await svc.runEvaluationBatch(1);
       const j = await prisma.evaluationJob.findUniqueOrThrow({ where: { submissionId: id } });
       expect([j.status, j.lastError, j.attempts]).toEqual(["QUEUED", "AI_NOT_CONFIGURED", 0]);
+      process.env.PRACTICAL_AI_PROVIDER = "mock";
+    });
+  });
+
+  /* ───────────── Academic review workspace + admin activation (no deployment needed) ───────────── */
+
+  describe("academic review and grading activation", () => {
+    const savedEnv: Record<string, string | undefined> = {};
+    const KEYS = ["PRACTICAL_AI_PROVIDER", "PRACTICAL_AI_BILLING_STATUS", "PRACTICAL_GEMINI_API_KEY", "PRACTICAL_GEMINI_MODEL", "PRACTICAL_AI_MONTHLY_BUDGET_USD", "PRACTICAL_AI_RESERVE_USD_PER_EVAL", "PRACTICAL_GEMINI_INPUT_USD_PER_MTOK", "PRACTICAL_GEMINI_OUTPUT_USD_PER_MTOK"];
+    let draftId: string;
+    beforeAll(() => {
+      for (const k of KEYS) savedEnv[k] = process.env[k];
+    });
+    afterAll(async () => {
+      for (const k of KEYS) (savedEnv[k] === undefined ? delete process.env[k] : (process.env[k] = savedEnv[k]));
+      await prisma.appSetting.deleteMany({ where: { key: "practical_ai_activation" } });
+      (await import("../services/practicalActivation.service.js")).__resetActivationCache();
+    });
+
+    it("lists drafts across courses; approval strips the marker, is audited and does not publish", async () => {
+      const c = await agents.admin.post(`${base}/admin/learning/courses/${courseId}/practical-assignments`).set("Origin", O).send({
+        lessonId: lesson2Id,
+        title: "مسودة: وصف منتج",
+        instructions: "اكتب وصفًا تسويقيًا لمنتج سماعات لاسلكية في 150 كلمة على الأقل.",
+        modelAnswerText: SECRET_MODEL_ANSWER,
+        evaluatorNotes: "DRAFT — ACADEMIC REVIEW REQUIRED\nملاحظة للمراجع: تحقق من الملاءمة.",
+      });
+      expect(c.status).toBe(201);
+      draftId = c.body.data.id;
+      // Rubric incomplete → approval refused
+      expect((await agents.admin.post(`${base}/admin/learning/practical-assignments/${draftId}/academic-approval`).set("Origin", O)).status).toBe(400);
+      const tpl = (await agents.admin.get(`${base}/admin/learning/rubric-templates`)).body.data.seo_article.criteria;
+      await agents.admin.put(`${base}/admin/learning/practical-assignments/${draftId}/rubric`).set("Origin", O).send({ criteria: tpl });
+
+      const list = await agents.superAdmin.get(`${base}/admin/learning/academic-review`);
+      expect(list.status).toBe(200);
+      const course = list.body.data.courses.find((x: { course: { id: string } }) => x.course.id === courseId);
+      const row = course.assignments.find((r: { id: string }) => r.id === draftId);
+      expect(row).toMatchObject({ needsAcademicApproval: true, rubricTotal: 100, status: "DRAFT", ready: false });
+      expect(row.missing.join(" ")).toMatch(/اعتماد|أكاديمي/);
+      expect((await agents.student.get(`${base}/admin/learning/academic-review`)).status).toBe(403);
+
+      const ap = await agents.admin.post(`${base}/admin/learning/practical-assignments/${draftId}/academic-approval`).set("Origin", O);
+      expect(ap.status).toBe(200);
+      expect(ap.body.data.status).toBe("DRAFT");
+      expect(ap.body.data.evaluatorNotes).toBe("ملاحظة للمراجع: تحقق من الملاءمة.");
+      const d = ap.body.data;
+      expect(JSON.stringify([d.title, d.instructions, d.modelAnswerText, d.evaluatorNotes])).not.toMatch(/ACADEMIC REVIEW REQUIRED/);
+      expect(d.readiness.items.find((x: { key: string }) => x.key === "academic_approval").ok).toBe(true);
+      expect(await prisma.auditLog.count({ where: { entityId: draftId, action: "PRACTICAL_ACADEMIC_APPROVED" } })).toBe(1);
+      expect((await agents.admin.post(`${base}/admin/learning/practical-assignments/${draftId}/academic-approval`).set("Origin", O)).status).toBe(409);
+      // Students still cannot see it until it is explicitly published.
+      const stu = await agents.student.get(`${base}/student/lessons/${lesson2Id}/practical-assignments`);
+      expect(stu.body.data.items.some((x: { id: string }) => x.id === draftId)).toBe(false);
+    });
+
+    it("activation: SUPER_ADMIN only, needs all attestations + budget, takes effect without restart, and is reversible", async () => {
+      process.env.PRACTICAL_AI_PROVIDER = "gemini";
+      process.env.PRACTICAL_GEMINI_API_KEY = "fake-key-never-called";
+      process.env.PRACTICAL_GEMINI_MODEL = "fake-model";
+      process.env.PRACTICAL_AI_MONTHLY_BUDGET_USD = "1";
+      process.env.PRACTICAL_AI_RESERVE_USD_PER_EVAL = "0.01";
+      process.env.PRACTICAL_GEMINI_INPUT_USD_PER_MTOK = "0.25";
+      process.env.PRACTICAL_GEMINI_OUTPUT_USD_PER_MTOK = "1.5";
+      delete process.env.PRACTICAL_AI_BILLING_STATUS;
+      const url = `${base}/admin/learning/ai-grading-activation`;
+      const all = { dataProcessingTermsConfirmed: true, ageAndRegionConfirmed: true, spendingAuthorized: true };
+      expect((await agents.admin.get(url)).body.data.active).toBe(false);
+      expect(await svc.practicalAiAvailable()).toBe(false);
+
+      expect((await agents.admin.put(url).set("Origin", O).send({ enabled: true, attestations: all, monthlyBudgetUsd: 0.5, note: null })).status).toBe(403);
+      const partial = await agents.superAdmin.put(url).set("Origin", O).send({ enabled: true, attestations: { ...all, ageAndRegionConfirmed: false }, monthlyBudgetUsd: 0.5, note: null });
+      expect(partial.status).toBe(400);
+      expect((await agents.superAdmin.put(url).set("Origin", O).send({ enabled: true, attestations: all, monthlyBudgetUsd: null, note: null })).status).toBe(400);
+      expect(await svc.practicalAiAvailable()).toBe(false);
+
+      const on = await agents.superAdmin.put(url).set("Origin", O).send({ enabled: true, attestations: all, monthlyBudgetUsd: 0.5, note: "QA" });
+      expect(on.status).toBe(200);
+      expect(await svc.practicalAiAvailable()).toBe(true);
+      const budget = await import("../services/practicalBudget.service.js");
+      const eff = await budget.effectiveBilling();
+      expect(eff).toEqual({ status: "verified_budget", budgetUsd: 0.5, source: "admin" }); // never "verified_free"
+      const ops = await agents.superAdmin.get(`${base}/admin/learning/evaluation-ops`);
+      expect(ops.body.data.billingSource).toBe("admin");
+      expect(await prisma.auditLog.count({ where: { action: "PRACTICAL_AI_GRADING_ENABLED" } })).toBeGreaterThanOrEqual(1);
+
+      // Admin budget can only lower the env ceiling.
+      await agents.superAdmin.put(url).set("Origin", O).send({ enabled: true, attestations: all, monthlyBudgetUsd: 50, note: null });
+      expect((await budget.effectiveBilling()).budgetUsd).toBe(1);
+
+      const off = await agents.superAdmin.put(url).set("Origin", O).send({ enabled: false, attestations: all, monthlyBudgetUsd: 0.5, note: null });
+      expect(off.status).toBe(200);
+      expect(await svc.practicalAiAvailable()).toBe(false);
+      const r = await agents.student.post(`${base}/student/practical-assignments/${assignmentId}/submissions`).set("Origin", O).send({ fileName: "x.txt", dataUrl: txt(LONG) });
+      expect(r.status).toBe(503);
+      expect(r.body.error.message).toMatch(/غير متاح/);
       process.env.PRACTICAL_AI_PROVIDER = "mock";
     });
   });

@@ -24,6 +24,7 @@ import { writeAuditLog } from "../services/audit.service.js";
 import { assertStudentEnrollmentForPublishedCourse } from "../services/studentLearning.service.js";
 import { ingestTelemetryBatch, recordServerLearningEvent } from "../services/learningTelemetry.service.js";
 import * as practical from "../services/practicalAssignment.service.js";
+import * as activation from "../services/practicalActivation.service.js";
 import * as qualification from "../services/qualification.service.js";
 import * as tracking from "../services/studentTracking.service.js";
 import { buildTrackingReportPdf } from "../services/trackingReportPdf.service.js";
@@ -357,6 +358,43 @@ adminLearningIntelRouter.get(
       });
     }
     ok(res, { items: out });
+  }),
+);
+
+// ── Academic review workspace (ADMIN + SUPER_ADMIN) ──
+adminLearningIntelRouter.get(
+  "/academic-review",
+  asyncHandler(async (_req, res) => ok(res, await practical.listAcademicReviewAdmin())),
+);
+adminLearningIntelRouter.post(
+  "/practical-assignments/:id/academic-approval",
+  asyncHandler(async (req, res) => ok(res, await practical.approveAcademicAdmin(p(req, "id"), uid(req), req))),
+);
+
+// ── Real AI grading activation (read: admins; change: SUPER_ADMIN only) ──
+const activationSchema = z.object({
+  enabled: z.boolean(),
+  attestations: z.object({
+    dataProcessingTermsConfirmed: z.boolean(),
+    ageAndRegionConfirmed: z.boolean(),
+    spendingAuthorized: z.boolean(),
+  }),
+  monthlyBudgetUsd: z.number().positive().max(1000).nullable(),
+  note: z.string().max(1000).nullable(),
+});
+adminLearningIntelRouter.get(
+  "/ai-grading-activation",
+  asyncHandler(async (_req, res) => {
+    const a = await activation.getActivation();
+    ok(res, { ...a, active: activation.activationGrants(a), envCeilingUsd: Number(process.env.PRACTICAL_AI_MONTHLY_BUDGET_USD) || null, model: process.env.PRACTICAL_GEMINI_MODEL ?? null });
+  }),
+);
+adminLearningIntelRouter.put(
+  "/ai-grading-activation",
+  validateBody(activationSchema),
+  asyncHandler(async (req, res) => {
+    if (req.auth?.role !== UserRole.SUPER_ADMIN) throw new AppError("FORBIDDEN", "تفعيل التقييم الآلي متاح لمدير النظام فقط.", 403);
+    ok(res, await activation.setActivationSuperAdmin(req.body, uid(req), req));
   }),
 );
 

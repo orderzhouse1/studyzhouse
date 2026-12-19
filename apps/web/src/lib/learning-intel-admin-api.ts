@@ -204,6 +204,41 @@ export type AdminSubmission = {
   reviews: { id: string; reviewerId: string; previousScore: number | null; newScore: number; newStatus: string; reason: string; createdAt: string }[];
 };
 
+export type AiActivation = {
+  enabled: boolean;
+  attestations: { dataProcessingTermsConfirmed: boolean; ageAndRegionConfirmed: boolean; spendingAuthorized: boolean };
+  monthlyBudgetUsd: number | null;
+  note: string | null;
+  updatedBy: string | null;
+  updatedAt: string | null;
+};
+
+export type AcademicReviewCourse = {
+  course: { id: string; title: string; slug: string; status: string };
+  qualificationEnabled: boolean;
+  total: number;
+  approved: number;
+  ready: number;
+  published: number;
+  required: number;
+  assignments: {
+    id: string;
+    title: string;
+    lessonId: string;
+    lessonTitle: string;
+    status: "DRAFT" | "PUBLISHED" | "ARCHIVED";
+    isRequired: boolean;
+    aiEnabled: boolean;
+    rubricTotal: number;
+    criteriaCount: number;
+    hasTaskFile: boolean;
+    hasModelAnswer: boolean;
+    needsAcademicApproval: boolean;
+    ready: boolean;
+    missing: string[];
+  }[];
+};
+
 export const practicalApi = {
   templates: () => get<Record<string, { label: string; criteria: RubricCriterion[] }>>(`/rubric-templates`),
   list: (courseId: string) => get<{ items: AdminAssignment[] }>(`/courses/${courseId}/practical-assignments`),
@@ -228,7 +263,14 @@ export const practicalApi = {
       jobs: Record<string, number>;
       last30Days: { evaluations: number; inputTokens: number; outputTokens: number; estimatedCostUsd: number; avgDurationMs: number };
       dailyLimit: number;
+      billingStatus?: "verified_free" | "verified_budget" | "unverified";
+      billingSource?: "env" | "admin" | "none";
+      monthlyBudgetUsd?: number;
     }>(`/evaluation-ops`),
+  academicReview: () => get<{ courses: AcademicReviewCourse[] }>(`/academic-review`),
+  approveAcademic: (id: string) => send<AdminAssignment>("POST", `/practical-assignments/${id}/academic-approval`),
+  activation: () => get<AiActivation & { active: boolean; envCeilingUsd: number | null; model: string | null }>(`/ai-grading-activation`),
+  setActivation: (body: Pick<AiActivation, "enabled" | "attestations" | "monthlyBudgetUsd" | "note">) => send<AiActivation>("PUT", `/ai-grading-activation`, body),
   readiness: (courseIds?: string[]) =>
     get<{ items: { course: { id: string; title: string; status: string; lessons: number }; qualificationEnabled: boolean; assignments: number; ready: number; published: number; awaitingModelAnswer: number; awaitingAcademicApproval?: number }[] }>(
       `/readiness${courseIds?.length ? `?courseIds=${courseIds.join(",")}` : ""}`,

@@ -31,7 +31,7 @@ import {
 import { prisma } from "../lib/prisma.js";
 import { writeAuditLog } from "./audit.service.js";
 import { recordServerLearningEvent } from "./learningTelemetry.service.js";
-import { billingStatus, reservePracticalBudget } from "./practicalBudget.service.js";
+import { effectiveBilling, reservePracticalBudget } from "./practicalBudget.service.js";
 import {
   EVALUATOR_VERSION,
   ProviderPermanentError,
@@ -115,6 +115,78 @@ export const ACADEMIC_DRAFT_MARKER = "DRAFT — ACADEMIC REVIEW REQUIRED";
 
 export function hasAcademicDraftMarker(a: { title: string; instructions: string; modelAnswerText: string | null; evaluatorNotes: string | null }): boolean {
   return [a.title, a.instructions, a.modelAnswerText ?? "", a.evaluatorNotes ?? ""].some((s) => s.includes(ACADEMIC_DRAFT_MARKER));
+}
+
+/** Remove the academic-draft marker (and the separator line the importer added) from a text field. */
+export function stripAcademicDraftMarker(s: string | null): string | null {
+  if (s == null) return s;
+  const out = s
+    .split("\n")
+    .filter((line) => line.trim() !== ACADEMIC_DRAFT_MARKER)
+    .join("\n")
+    .replaceAll(ACADEMIC_DRAFT_MARKER, "")
+    .replace(/^[\s—\-|:]+/, "")
+    .trim();
+  return out.length ? out : null;
+}
+
+/** Cross-course academic review list (ADMIN + SUPER_ADMIN). Never touches student-visible state. */
+export async function listAcademicReviewAdmin() {
+  const courses = await prisma.course.findMany({
+    where: { practicalAssignments: { some: { status: { not: PracticalAssignmentStatus.ARCHIVED } } } },
+    select: { id: true, title: true, slug: true, status: true, qualificationPolicy: { select: { enabled: true } } },
+    orderBy: { title: "asc" },
+  });
+  const out = [];
+  for (const c of courses) {
+    const items = await listAssignmentsForCourseAdmin(c.id);
+    const rows = items.map((a) => ({
+      id: a.id,
+      title: a.title,
+      lessonId: a.lessonId,
+      lessonTitle: a.lessonTitle,
+      status: a.status,
+      isRequired: a.isRequired,
+      aiEnabled: a.aiEnabled,
+      rubricTotal: a.criteria.reduce((t, x) => t + x.maxPoints, 0),
+      criteriaCount: a.criteria.length,
+      hasTaskFile: a.resources.some((r) => r.kind === PracticalResourceKind.STUDENT_TASK),
+      hasModelAnswer: !!a.modelAnswerText?.trim() || a.resources.some((r) => r.kind === PracticalResourceKind.MODEL_ANSWER),
+      needsAcademicApproval: !a.readiness.items.find((x) => x.key === "academic_approval")?.ok,
+      ready: a.readiness.ready,
+      missing: a.readiness.items.filter((x) => !x.ok).map((x) => x.label),
+    }));
+    out.push({
+      course: { id: c.id, title: c.title, slug: c.slug, status: c.status },
+      qualificationEnabled: !!c.qualificationPolicy?.enabled,
+      total: rows.length,
+      approved: rows.filter((r) => !r.needsAcademicApproval).length,
+      ready: rows.filter((r) => r.ready).length,
+      published: rows.filter((r) => r.status === PracticalAssignmentStatus.PUBLISHED).length,
+      required: rows.filter((r) => r.isRequired).length,
+      assignments: rows,
+    });
+  }
+  return { courses: out };
+}
+
+/** Explicit academic approval: removes the draft marker. Does NOT publish. Audited. */
+export async function approveAcademicAdmin(id: string, actorId: string, req: Request) {
+  const a = await prisma.practicalAssignment.findUnique({ where: { id }, include: adminInclude });
+  if (!a) throw new AppError("NOT_FOUND", "المهمة غير موجودة.", 404);
+  if (!hasAcademicDraftMarker(a)) throw new AppError("ALREADY_APPROVED", "المهمة معتمدة أكاديميًا بالفعل.", 409);
+  if (validateRubric(a.criteria).length) throw new AppError("RUBRIC_INVALID", "راجع معايير التقييم (المجموع يجب أن يكون 100) قبل الاعتماد.", 400);
+  await prisma.practicalAssignment.update({
+    where: { id },
+    data: {
+      title: stripAcademicDraftMarker(a.title) ?? a.title,
+      instructions: stripAcademicDraftMarker(a.instructions) ?? a.instructions,
+      modelAnswerText: stripAcademicDraftMarker(a.modelAnswerText),
+      evaluatorNotes: stripAcademicDraftMarker(a.evaluatorNotes),
+    },
+  });
+  await writeAuditLog({ actorId, action: "PRACTICAL_ACADEMIC_APPROVED", entityType: "PracticalAssignment", entityId: id, metadata: { courseId: a.courseId, lessonId: a.lessonId, title: a.title }, req });
+  return getAssignmentAdmin(id);
 }
 
 export type ReadinessItem = { key: string; label: string; ok: boolean; detail?: string };
@@ -397,7 +469,7 @@ export async function listLessonAssignmentsForStudent(studentId: string, lessonI
       },
     },
   });
-  const aiAvailable = practicalAiAvailable();
+  const aiAvailable = await practicalAiAvailable();
   return rows.map((a) => ({
     id: a.id,
     title: a.title,
@@ -473,7 +545,7 @@ export async function createSubmissionForStudent(
 ) {
   const a = await loadPublishedForStudent(studentId, assignmentId);
   if (!a.publishedVersionId) throw new AppError("NOT_FOUND", "المهمة غير متاحة.", 404);
-  if (a.aiEnabled && !practicalAiAvailable()) {
+  if (a.aiEnabled && !(await practicalAiAvailable())) {
     // Fail closed: never accept an attempt that cannot be evaluated.
     throw new AppError("AI_EVALUATION_UNAVAILABLE", "التقييم الآلي للمهام العملية غير متاح حاليًا. سيُتاح رفع الحلول فور تفعيله.", 503);
   }
@@ -849,13 +921,14 @@ export async function evaluationOpsSummary() {
       avgDurationMs: Math.round(evals._avg.durationMs ?? 0),
     },
     dailyLimit: dailyEvaluationLimit(),
-    billingStatus: billingStatus(),
-    monthlyBudgetUsd: Number(process.env.PRACTICAL_AI_MONTHLY_BUDGET_USD) || 0,
+    billingStatus: (await effectiveBilling()).status,
+    billingSource: (await effectiveBilling()).source,
+    monthlyBudgetUsd: (await effectiveBilling()).budgetUsd || Number(process.env.PRACTICAL_AI_MONTHLY_BUDGET_USD) || 0,
   };
 }
 
 /** Real (non-mock) evaluation possible right now: provider configured AND billing explicitly verified. Mock (non-prod) always available. */
-export function practicalAiAvailable(env = process.env): boolean {
+export async function practicalAiAvailable(env = process.env): Promise<boolean> {
   let p: PracticalEvaluatorProvider | null = null;
   try {
     p = resolvePracticalEvaluator(env);
@@ -863,7 +936,7 @@ export function practicalAiAvailable(env = process.env): boolean {
     return false;
   }
   if (!p) return false;
-  return p.name.startsWith("mock") || billingStatus(env) !== "unverified";
+  return p.name.startsWith("mock") || (await effectiveBilling(env)).status !== "unverified";
 }
 
 function resolveSafe() {

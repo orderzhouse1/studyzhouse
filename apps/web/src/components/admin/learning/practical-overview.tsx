@@ -4,6 +4,7 @@ import { AlertTriangle, CheckCircle2, Cpu, Sparkles } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
+import { AiActivationCard } from "@/components/admin/learning/ai-activation-card";
 import { SubmissionsReview } from "@/components/admin/learning/practical-submissions-review";
 import { adminFetchJson } from "@/lib/courses-client-api";
 import { practicalApi } from "@/lib/learning-intel-admin-api";
@@ -62,9 +63,15 @@ export function PracticalOverview({ root }: { root: "/admin" | "/super-admin" })
             </p>
             <p className="mt-1 flex items-center gap-1 text-sm font-bold">
               {ops.aiConfigured ? <CheckCircle2 className="h-4 w-4 text-emerald-600" /> : <AlertTriangle className="h-4 w-4 text-amber-600" />}
-              {ops.aiConfigured ? (ops.provider === "mock" ? "مزوّد اختبار (غير إنتاجي)" : "OpenAI مفعّل") : "غير مُفعّل — مفتاح OpenAI غير مضبوط"}
+              {!ops.aiConfigured
+                ? "غير مُعدّ على الخادم"
+                : ops.provider === "mock"
+                  ? "مزوّد اختبار (غير إنتاجي)"
+                  : `${ops.provider === "gemini" ? "Gemini" : ops.provider === "openai" ? "OpenAI" : ops.provider} — ${ops.billingStatus === "unverified" ? "التقييم الحقيقي متوقف" : "مُفعّل ضمن ميزانية"}`}
             </p>
-            {!ops.aiConfigured ? <p className="mt-1 text-[0.625rem] text-amber-800">التسليمات تُحفظ وتنتظر في الطابور حتى ضبط المفتاح.</p> : null}
+            {ops.aiConfigured && ops.billingStatus === "unverified" ? (
+              <p className="mt-1 text-[0.625rem] text-amber-800">لن تُرسل حلول الطلاب لأي مزوّد حتى يفعّل مدير النظام التقييم بعد تأكيد الشروط.</p>
+            ) : null}
           </div>
           <Kpi label="طابور التقييم" value={`${ops.jobs.QUEUED ?? 0} منتظر · ${ops.jobs.RUNNING ?? 0} جارٍ`} hint={`${ops.jobs.FAILED ?? 0} متعثر`} />
           <Kpi label="تقييمات آخر 30 يومًا" value={ops.last30Days.evaluations} hint={`متوسط ${(ops.last30Days.avgDurationMs / 1000).toFixed(1)} ث · حد يومي ${ops.dailyLimit}`} />
@@ -73,6 +80,12 @@ export function PracticalOverview({ root }: { root: "/admin" | "/super-admin" })
       ) : (
         <div className="h-24 animate-pulse rounded-xl bg-muted/30" />
       )}
+
+      <AiActivationCard canEdit={root === "/super-admin"} onChanged={() => void practicalApi.ops().then(setOps).catch(() => {})} />
+
+      <Link href={`${root}/academic-review`} className="flex items-center justify-between rounded-xl border border-primary/30 bg-primary/5 px-4 py-3 text-sm font-bold text-primary hover:bg-primary/10">
+        المراجعة الأكاديمية لكل المهام (اعتماد المسودات قبل النشر) <span aria-hidden>←</span>
+      </Link>
 
       <section className="overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
         <h2 className="border-b border-border/60 px-4 py-2.5 text-sm font-bold text-heading">جاهزية الكورسات</h2>

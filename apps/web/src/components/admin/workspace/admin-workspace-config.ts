@@ -4,6 +4,7 @@ import {
   Award,
   BarChart3,
   Bell,
+  ClipboardCheck,
   ClipboardList,
   CreditCard,
   FolderTree,
@@ -120,6 +121,13 @@ export const ADMIN_SUB_NAV: WorkspaceNavItem[] = [
     href: `${adminRoot}/practical-assignments`,
     icon: Sparkles,
     match: (p) => startsWith(p, adminRoot, "practical-assignments"),
+  },
+  {
+    id: "academic-review",
+    label: "المراجعة الأكاديمية",
+    href: `${adminRoot}/academic-review`,
+    icon: ClipboardCheck,
+    match: (p) => startsWith(p, adminRoot, "academic-review"),
   },
   {
     id: "course-owners",
@@ -277,6 +285,13 @@ export const SUPER_ADMIN_SUB_NAV: WorkspaceNavItem[] = [
     href: `${superRoot}/practical-assignments`,
     icon: Sparkles,
     match: (p) => startsWith(p, superRoot, "practical-assignments"),
+  },
+  {
+    id: "academic-review",
+    label: "المراجعة الأكاديمية",
+    href: `${superRoot}/academic-review`,
+    icon: ClipboardCheck,
+    match: (p) => startsWith(p, superRoot, "academic-review"),
   },
   {
     id: "assessment-results",
