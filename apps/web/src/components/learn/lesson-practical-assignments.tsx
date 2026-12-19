@@ -45,6 +45,7 @@ type Assignment = {
   instructions: string;
   isRequired: boolean;
   aiEnabled: boolean;
+  evaluationAvailable?: boolean;
   passThreshold: number;
   allowedFormats: string[];
   maxFileBytes: number;
@@ -174,8 +175,9 @@ export function LessonPracticalAssignments({ lessonId, courseId }: { lessonId: s
 function AssignmentCard({ a, onChanged }: { a: Assignment; onChanged: () => Promise<void> }) {
   const latest = a.attempts[0];
   const inFlight = latest && IN_FLIGHT.has(latest.status);
+  const evaluationAvailable = a.evaluationAvailable !== false;
   const canSubmit =
-    !a.passed && !inFlight && (a.maxAttempts == null || a.attemptsUsed < a.maxAttempts);
+    evaluationAvailable && !a.passed && !inFlight && (a.maxAttempts == null || a.attemptsUsed < a.maxAttempts);
   const [file, setFile] = useState<File | null>(null);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
@@ -279,6 +281,12 @@ function AssignmentCard({ a, onChanged }: { a: Assignment; onChanged: () => Prom
       ) : null}
 
       {latest ? <AttemptResult attempt={latest} passThreshold={a.passThreshold} /> : null}
+
+      {!evaluationAvailable && !a.passed ? (
+        <p role="status" className="mt-4 rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900">
+          التقييم الآلي لهذه المهمة غير متاح حاليًا. سيُتاح رفع الحل وتقييمه فور تفعيله، ولن تُحتسب أي محاولة قبل ذلك.
+        </p>
+      ) : null}
 
       {canSubmit && (showUpload || !latest) ? (
         <div className="mt-4 space-y-2 rounded-xl border border-dashed border-primary/40 bg-background/80 p-3">

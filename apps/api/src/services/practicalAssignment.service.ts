@@ -31,6 +31,7 @@ import {
 import { prisma } from "../lib/prisma.js";
 import { writeAuditLog } from "./audit.service.js";
 import { recordServerLearningEvent } from "./learningTelemetry.service.js";
+import { billingStatus, reservePracticalBudget } from "./practicalBudget.service.js";
 import {
   EVALUATOR_VERSION,
   ProviderPermanentError,
@@ -321,23 +322,37 @@ export async function previewEvaluationAdmin(id: string, sampleText: string, act
   const rubricErrors = validateRubric(a.criteria);
   if (rubricErrors.length) throw new AppError("RUBRIC_INVALID", rubricErrors.join(" "), 400);
   const provider = getProviderOrThrow();
-  if (!provider.name.startsWith("mock") && (await reservePracticalBudget()) !== "ok") {
-    throw new AppError("AI_BUDGET_UNAVAILABLE", "ميزانية التقييم الآلي غير متاحة حاليًا.", 503);
+  let release = () => {};
+  if (!provider.name.startsWith("mock")) {
+    const r = await reservePracticalBudget("preview");
+    if (r.decision !== "ok") throw new AppError("AI_BUDGET_UNAVAILABLE", "التقييم الآلي غير متاح حاليًا.", 503);
+    release = r.release;
   }
+  try {
   const rubric = a.criteria.map((c) => ({ key: c.key, title: c.title, description: c.description, satisfactory: c.satisfactory, maxPoints: c.maxPoints }));
   const modelAnswer = await buildModelAnswer(id, a.modelAnswerText);
   if (readableCharCount(modelAnswer) < 80) throw new AppError("MODEL_ANSWER_MISSING", "أضف الإجابة النموذجية قبل المعاينة.", 400);
-  const out = await provider.evaluate({
-    instructions: a.instructions,
-    rubric,
-    modelAnswer,
-    evaluatorNotes: a.evaluatorNotes,
-    submissionText: sampleText,
-    passThreshold: a.passThreshold,
-  });
+  // Every provider attempt is audited (and therefore counted against the budget), including failures.
+  let out;
+  try {
+    out = await provider.evaluate({
+      instructions: a.instructions,
+      rubric,
+      modelAnswer,
+      evaluatorNotes: a.evaluatorNotes,
+      submissionText: sampleText,
+      passThreshold: a.passThreshold,
+    });
+  } catch (e) {
+    await writeAuditLog({ actorId, action: "PRACTICAL_AI_PREVIEW", entityType: "PracticalAssignment", entityId: id, metadata: { provider: provider.name, isMock: false, failed: true, error: e instanceof Error ? e.name : "error" }, req });
+    throw e;
+  }
+  await writeAuditLog({ actorId, action: "PRACTICAL_AI_PREVIEW", entityType: "PracticalAssignment", entityId: id, metadata: { provider: out.provider, model: out.model, isMock: out.isMock, inputTokens: out.inputTokens, outputTokens: out.outputTokens, costMicroUsd: out.costMicroUsd }, req });
   const scored = scoreAiResult(out.raw, rubric, a.passThreshold);
-  await writeAuditLog({ actorId, action: "PRACTICAL_AI_PREVIEW", entityType: "PracticalAssignment", entityId: id, metadata: { provider: out.provider, model: out.model, isMock: out.isMock, score: scored.totalScore }, req });
   return { isMock: out.isMock, provider: out.provider, model: out.model, ...presentScored(scored) };
+  } finally {
+    release();
+  }
 }
 
 function getProviderOrThrow(): PracticalEvaluatorProvider {
@@ -382,12 +397,15 @@ export async function listLessonAssignmentsForStudent(studentId: string, lessonI
       },
     },
   });
+  const aiAvailable = practicalAiAvailable();
   return rows.map((a) => ({
     id: a.id,
     title: a.title,
     instructions: a.instructions,
     isRequired: a.isRequired,
     aiEnabled: a.aiEnabled,
+    // false when this AI-graded assignment cannot currently be evaluated (provider or billing not verified).
+    evaluationAvailable: !a.aiEnabled || aiAvailable,
     passThreshold: a.passThreshold,
     allowedFormats: a.allowedFormats,
     maxFileBytes: a.maxFileBytes,
@@ -455,6 +473,10 @@ export async function createSubmissionForStudent(
 ) {
   const a = await loadPublishedForStudent(studentId, assignmentId);
   if (!a.publishedVersionId) throw new AppError("NOT_FOUND", "المهمة غير متاحة.", 404);
+  if (a.aiEnabled && !practicalAiAvailable()) {
+    // Fail closed: never accept an attempt that cannot be evaluated.
+    throw new AppError("AI_EVALUATION_UNAVAILABLE", "التقييم الآلي للمهام العملية غير متاح حاليًا. سيُتاح رفع الحلول فور تفعيله.", 503);
+  }
   if (!body.dataUrl && !body.textResponse?.trim()) throw new AppError("EMPTY_SUBMISSION", "ارفع ملف الحل أولًا.", 400);
   if (body.textResponse && !a.allowTextResponse && !body.dataUrl) throw new AppError("FILE_REQUIRED", "هذه المهمة تتطلب رفع ملف.", 400);
 
@@ -586,36 +608,6 @@ export function dailyEvaluationLimit(env = process.env): number {
   return Number.isFinite(n) && n > 0 ? n : 500;
 }
 
-/**
- * Cost guard, checked before every real provider call.
- * PRACTICAL_AI_BILLING_MODE:
- *   - "free" (default): unbilled quota only; the provider's own 429 defers jobs. Daily limit applies.
- *   - "paid": requires per-token pricing and PRACTICAL_AI_MONTHLY_BUDGET_USD > 0. Spend this calendar
- *     month (UTC) + a reservation for every RUNNING job (including this one) must fit in the budget.
- *     Checked under a Postgres advisory lock so concurrent workers cannot over-commit.
- */
-export type BudgetDecision = "ok" | "budget-exhausted" | "paid-not-authorized";
-export async function reservePracticalBudget(env = process.env): Promise<BudgetDecision> {
-  const mode = (env.PRACTICAL_AI_BILLING_MODE?.trim().toLowerCase() || "free") as string;
-  if (mode !== "paid") return "ok";
-  const budgetUsd = Number(env.PRACTICAL_AI_MONTHLY_BUDGET_USD);
-  const reserveUsd = Number(env.PRACTICAL_AI_RESERVE_USD_PER_EVAL) || 0.05;
-  const priced =
-    Number(env.PRACTICAL_GEMINI_INPUT_USD_PER_MTOK) > 0 || Number(env.OPENAI_INPUT_USD_PER_MTOK) > 0;
-  if (!(budgetUsd > 0) || !priced) return "paid-not-authorized";
-  const monthStart = new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), 1));
-  return prisma.$transaction(async (tx) => {
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(4207311)`;
-    const spent = await tx.practicalEvaluation.aggregate({
-      where: { createdAt: { gte: monthStart }, isMock: false },
-      _sum: { costMicroUsd: true },
-    });
-    const running = await tx.evaluationJob.count({ where: { status: EvaluationJobStatus.RUNNING } });
-    const committedMicro = (spent._sum.costMicroUsd ?? 0) + Math.max(1, running) * reserveUsd * 1_000_000;
-    return committedMicro <= budgetUsd * 1_000_000 ? "ok" : "budget-exhausted";
-  });
-}
-
 /** Process a claimed job. Provider failures never become academic failures. */
 export async function processJob(job: ClaimedJob, provider: PracticalEvaluatorProvider | null, workerId = WORKER_ID): Promise<string> {
   const sub = await prisma.practicalSubmission.findUnique({
@@ -645,11 +637,11 @@ export async function processJob(job: ClaimedJob, provider: PracticalEvaluatorPr
     return "cost-limited";
   }
   if (!provider.name.startsWith("mock")) {
-    const budget = await reservePracticalBudget();
-    if (budget !== "ok") {
+    const { decision } = await reservePracticalBudget("job");
+    if (decision !== "ok") {
       // Suspend safely: no provider call, no attempt consumed, no fallback provider.
-      await finishJob({ status: EvaluationJobStatus.QUEUED, attempts: { decrement: 1 }, runAfter: new Date(Date.now() + 60 * 60_000), lastError: budget === "budget-exhausted" ? "MONTHLY_BUDGET_EXHAUSTED" : "PAID_USAGE_NOT_AUTHORIZED" });
-      return budget;
+      await finishJob({ status: EvaluationJobStatus.QUEUED, attempts: { decrement: 1 }, runAfter: new Date(Date.now() + 60 * 60_000), lastError: decision.toUpperCase().replace(/-/g, "_") });
+      return decision;
     }
   }
 
@@ -857,9 +849,21 @@ export async function evaluationOpsSummary() {
       avgDurationMs: Math.round(evals._avg.durationMs ?? 0),
     },
     dailyLimit: dailyEvaluationLimit(),
-    billingMode: (process.env.PRACTICAL_AI_BILLING_MODE?.trim().toLowerCase() || "free"),
+    billingStatus: billingStatus(),
     monthlyBudgetUsd: Number(process.env.PRACTICAL_AI_MONTHLY_BUDGET_USD) || 0,
   };
+}
+
+/** Real (non-mock) evaluation possible right now: provider configured AND billing explicitly verified. Mock (non-prod) always available. */
+export function practicalAiAvailable(env = process.env): boolean {
+  let p: PracticalEvaluatorProvider | null = null;
+  try {
+    p = resolvePracticalEvaluator(env);
+  } catch {
+    return false;
+  }
+  if (!p) return false;
+  return p.name.startsWith("mock") || billingStatus(env) !== "unverified";
 }
 
 function resolveSafe() {
