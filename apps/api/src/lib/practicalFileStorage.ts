@@ -5,6 +5,7 @@ import path from "node:path";
 import { v2 as cloudinary } from "cloudinary";
 
 import { AppError } from "./AppError.js";
+import { ensureCloudinaryConfig } from "./fileObjectStorage.js";
 import { isCloudinaryEnabled } from "./uploadConfig.js";
 
 /**
@@ -36,6 +37,8 @@ export async function storePrivateFile(
   const ext = EXT[mimeType] ?? "bin";
   const name = `${randomUUID()}.${ext}`;
   if (isCloudinaryEnabled()) {
+    // The SDK config is process-global; never rely on another module having set it first.
+    ensureCloudinaryConfig();
     try {
       const r = await cloudinary.uploader.upload(`data:${mimeType};base64,${buffer.toString("base64")}`, {
         resource_type: "raw",
@@ -57,6 +60,7 @@ export async function storePrivateFile(
 
 export async function readPrivateFile(obj: StoredPrivateObject): Promise<Buffer> {
   if (obj.provider === "cloudinary") {
+    ensureCloudinaryConfig();
     const url = cloudinary.utils.private_download_url(obj.key, "", {
       resource_type: "raw",
       type: "private",
