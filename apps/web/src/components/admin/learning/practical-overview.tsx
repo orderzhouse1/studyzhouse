@@ -84,7 +84,7 @@ export function PracticalOverview({ root }: { root: "/admin" | "/super-admin" })
       <AiActivationCard canEdit={root === "/super-admin"} onChanged={() => void practicalApi.ops().then(setOps).catch(() => {})} />
 
       <Link href={`${root}/academic-review`} className="flex items-center justify-between rounded-xl border border-primary/30 bg-primary/5 px-4 py-3 text-sm font-bold text-primary hover:bg-primary/10">
-        المراجعة الأكاديمية لكل المهام (اعتماد المسودات قبل النشر) <span aria-hidden>←</span>
+        مراجعة جميع المهام وجاهزيتها للنشر <span aria-hidden>←</span>
       </Link>
 
       <section className="overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
@@ -99,20 +99,19 @@ export function PracticalOverview({ root }: { root: "/admin" | "/super-admin" })
                 <th className="px-4 py-2 text-start">جاهزة</th>
                 <th className="px-4 py-2 text-start">منشورة</th>
                 <th className="px-4 py-2 text-start">بانتظار إجابة نموذجية</th>
-                <th className="px-4 py-2 text-start">مسودات بانتظار اعتماد أكاديمي</th>
                 <th className="px-4 py-2 text-start">التأهيل</th>
               </tr>
             </thead>
             <tbody>
               {ready === null ? (
                 <tr>
-                  <td colSpan={8} className="p-4">
+                  <td colSpan={7} className="p-4">
                     <div className="h-10 animate-pulse rounded bg-muted/40" />
                   </td>
                 </tr>
               ) : ready.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="p-6 text-center text-muted-foreground">
+                  <td colSpan={7} className="p-6 text-center text-muted-foreground">
                     لا توجد مهام عملية بعد. اختر كورسًا من الأعلى لإضافة مهامه.
                   </td>
                 </tr>
@@ -129,7 +128,6 @@ export function PracticalOverview({ root }: { root: "/admin" | "/super-admin" })
                     <td className="px-4 py-2 tabular-nums">{r.ready}</td>
                     <td className="px-4 py-2 tabular-nums">{r.published}</td>
                     <td className={`px-4 py-2 tabular-nums ${r.awaitingModelAnswer ? "font-bold text-amber-700" : ""}`}>{r.awaitingModelAnswer}</td>
-                    <td className={`px-4 py-2 tabular-nums ${r.awaitingAcademicApproval ? "font-bold text-amber-700" : ""}`}>{r.awaitingAcademicApproval ?? 0}</td>
                     <td className="px-4 py-2">{r.qualificationEnabled ? "مفعّل" : "—"}</td>
                   </tr>
                 ))

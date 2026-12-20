@@ -16,7 +16,7 @@ import {
   Upload,
 } from "lucide-react";
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { SubmissionsReview } from "@/components/admin/learning/practical-submissions-review";
 import { Button } from "@/components/ui/button";
@@ -44,6 +44,13 @@ export function PracticalCourseManager({ courseId, root }: { courseId: string; r
   const [structure, setStructure] = useState<Structure | null>(null);
   const [items, setItems] = useState<AdminAssignment[] | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
+  const editorRef = useRef<HTMLElement | null>(null);
+  // On narrow screens the editor sits below the lesson list: bring it into view on selection.
+  useEffect(() => {
+    if (selected && editorRef.current && window.matchMedia("(max-width: 1279px)").matches) {
+      editorRef.current.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }, [selected]);
   const [error, setError] = useState<string | null>(null);
 
   // Deep link from the academic review workspace: ?assignment=<id>
@@ -134,7 +141,7 @@ export function PracticalCourseManager({ courseId, root }: { courseId: string; r
           </nav>
         </aside>
 
-        <section>
+        <section ref={editorRef} className="scroll-mt-20">
           {sel ? (
             <AssignmentEditor key={sel.id} a={sel} onSaved={reload} lessons={structure.sections.flatMap((s) => s.lessons)} />
           ) : (
@@ -308,7 +315,7 @@ function AssignmentEditor({ a, onSaved, lessons }: { a: AdminAssignment; onSaved
 function ReadinessChecklist({ a }: { a: AdminAssignment }) {
   return (
     <ul className="grid gap-1.5 rounded-xl bg-muted/30 p-3 sm:grid-cols-2" aria-label="قائمة الجاهزية">
-      {a.readiness.items.map((i) => (
+      {a.readiness.items.filter((i) => !(i.key === "academic_approval" && i.ok)).map((i) => (
         <li key={i.key} className="flex items-start gap-1.5 text-xs">
           {i.ok ? <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" /> : <Circle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600" />}
           <span>
