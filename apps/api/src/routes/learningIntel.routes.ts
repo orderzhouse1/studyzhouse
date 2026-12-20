@@ -5,7 +5,6 @@ import {
   practicalPreviewSchema,
   practicalReviewSchema,
   practicalSubmissionCreateSchema,
-  qualificationDecisionSchema,
   qualificationPolicySchema,
   rubricReplaceSchema,
   telemetryBatchSchema,
@@ -90,7 +89,6 @@ studentLearningIntelRouter.get(
       missingRequired: q.missingRequired,
       failedRequired: q.failedRequired,
       finalAssessment: q.finalAssessment,
-      decision: q.latestDecision ? { status: q.latestDecision.status, reason: q.latestDecision.reason, at: q.latestDecision.createdAt } : null,
     });
   }),
 );
@@ -328,13 +326,6 @@ adminLearningIntelRouter.get(
   asyncHandler(async (req, res) => ok(res, await qualification.getQualification(p(req, "studentId"), p(req, "courseId")))),
 );
 
-adminLearningIntelRouter.post(
-  "/students/:studentId/courses/:courseId/qualification-decision",
-  validateBody(qualificationDecisionSchema),
-  asyncHandler(async (req, res) =>
-    ok(res, await qualification.recordDecisionAdmin(p(req, "studentId"), p(req, "courseId"), req.body.status, req.body.reason, uid(req), req)),
-  ),
-);
 
 // ── Readiness across courses (content-writing activation view) ──
 adminLearningIntelRouter.get(

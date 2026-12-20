@@ -492,7 +492,7 @@ describeIntegration("Learning intelligence (TEST_DATABASE_URL, mock AI provider)
 
   /* ───────────── Qualification ───────────── */
 
-  it("qualification: not configured → requirements met only after required task passed; no certificate issued", async () => {
+  it("qualification is fully automatic: >80 passes, ≤80 needs revision, all required passed → QUALIFIED; no certificate", async () => {
     let q = await agents.admin.get(`${base}/admin/learning/students/${ids.student}/courses/${courseId}/qualification`);
     expect(q.body.data.status).toBe("NOT_CONFIGURED");
     expect((await agents.student.put(`${base}/admin/learning/courses/${courseId}/qualification-policy`).set("Origin", O).send({ enabled: true })).status).toBe(403);
@@ -507,18 +507,58 @@ describeIntegration("Learning intelligence (TEST_DATABASE_URL, mock AI provider)
     q = await agents.admin.get(`${base}/admin/learning/students/${ids.student}/courses/${courseId}/qualification`);
     expect(q.body.data.status).toBe("IN_PROGRESS");
     expect(q.body.data.missingRequired).toEqual(["مهمة وصف منتج"]);
-    expect((await agents.admin.post(`${base}/admin/learning/students/${ids.student}/courses/${courseId}/qualification-decision`).set("Origin", O).send({ status: "QUALIFIED", reason: "محاولة اعتماد مبكرة" })).status).toBe(400);
+    expect(q.body.data).not.toHaveProperty("derivedStatus");
+    // Enabling the policy qualified the student on the single task they had passed; publishing a new
+    // required task reopened it automatically. Count further transitions relative to this point.
+    const ev = (type: string) => prisma.learningEvent.count({ where: { studentId: ids.student, courseId, type } });
+    const notes = () => prisma.notification.count({ where: { userId: ids.student, title: { contains: "مؤهَّلًا" } } });
+    const audits = () => prisma.auditLog.count({ where: { entityId: courseId, action: "QUALIFICATION_AUTO_QUALIFIED" } });
+    expect(await ev("QUALIFICATION_ACHIEVED")).toBe(1);
+    expect(await ev("QUALIFICATION_LOST")).toBe(1);
+    const [a0, n0, au0] = [await ev("QUALIFICATION_ACHIEVED"), await notes(), await audits()];
+    // The manual approval endpoint no longer exists.
+    expect((await agents.superAdmin.post(`${base}/admin/learning/students/${ids.student}/courses/${courseId}/qualification-decision`).set("Origin", O).send({ status: "QUALIFIED", reason: "اعتماد يدوي" })).status).toBe(404);
 
-    const s = await agents.student.post(`${base}/student/practical-assignments/${c2.body.data.id}/submissions`).set("Origin", O).send({ fileName: "p.txt", dataUrl: txt(`[[MOCK_SCORE:95]]${LONG}`) });
-    expect(s.status).toBe(201);
+    // Exactly 80 is not a pass → revision required, not qualified.
+    expect((await agents.student.post(`${base}/student/practical-assignments/${c2.body.data.id}/submissions`).set("Origin", O).send({ fileName: "p.txt", dataUrl: txt(`[[MOCK_SCORE:80]]${LONG}`) })).status).toBe(201);
     await drainQueue();
     q = await agents.admin.get(`${base}/admin/learning/students/${ids.student}/courses/${courseId}/qualification`);
-    expect(q.body.data.status).toBe("REQUIREMENTS_MET");
-    expect(q.body.data.skillBreakdown.length).toBeGreaterThan(0);
+    expect(q.body.data.status).toBe("REVISION_REQUIRED");
+    expect(await ev("QUALIFICATION_ACHIEVED")).toBe(a0);
 
-    const d = await agents.superAdmin.post(`${base}/admin/learning/students/${ids.student}/courses/${courseId}/qualification-decision`).set("Origin", O).send({ status: "QUALIFIED", reason: "استوفى جميع المهام العملية المطلوبة" });
-    expect(d.status).toBe(200);
-    expect(d.body.data.status).toBe("QUALIFIED");
+    // Resubmission above 80 → automatically QUALIFIED, with event, audit and student notification.
+    expect((await agents.student.post(`${base}/student/practical-assignments/${c2.body.data.id}/submissions`).set("Origin", O).send({ fileName: "p.txt", dataUrl: txt(`[[MOCK_SCORE:95]]${LONG}`) })).status).toBe(201);
+    await drainQueue();
+    q = await agents.admin.get(`${base}/admin/learning/students/${ids.student}/courses/${courseId}/qualification`);
+    expect(q.body.data.status).toBe("QUALIFIED");
+    expect(q.body.data.skillBreakdown.length).toBeGreaterThan(0);
+    const studentView = await agents.student.get(`${base}/student/courses/${courseId}/qualification`);
+    expect(studentView.status).toBe(200);
+    expect(studentView.body.data.status).toBe("QUALIFIED");
+    expect(await ev("QUALIFICATION_ACHIEVED")).toBe(a0 + 1);
+    expect(await audits()).toBe(au0 + 1);
+    expect(await notes()).toBe(n0 + 1);
+
+    // Recalculation is idempotent: no duplicate events or notifications.
+    const { syncAutomaticQualification } = await import("../services/qualification.service.js");
+    expect(await syncAutomaticQualification(courseId)).toEqual({ qualified: [], lost: [] });
+    expect(await notes()).toBe(n0 + 1);
+
+    // A newly published required task automatically re-opens qualification.
+    const c3 = await agents.admin.post(`${base}/admin/learning/courses/${courseId}/practical-assignments`).set("Origin", O).send({ lessonId: lesson2Id, title: "مهمة مؤقتة", instructions: "اكتب وصفًا لمنتج آخر لا يقل عن 150 كلمة.", modelAnswerText: SECRET_MODEL_ANSWER });
+    await agents.admin.put(`${base}/admin/learning/practical-assignments/${c3.body.data.id}/rubric`).set("Origin", O).send({ criteria: tpl });
+    await agents.admin.post(`${base}/admin/learning/practical-assignments/${c3.body.data.id}/publish`).set("Origin", O);
+    q = await agents.admin.get(`${base}/admin/learning/students/${ids.student}/courses/${courseId}/qualification`);
+    expect(q.body.data.status).toBe("IN_PROGRESS");
+    expect(await ev("QUALIFICATION_LOST")).toBe(2);
+    // Archiving it restores QUALIFIED automatically (a second, legitimate transition).
+    expect((await agents.admin.post(`${base}/admin/learning/practical-assignments/${c3.body.data.id}/status`).set("Origin", O).send({ status: "ARCHIVED" })).status).toBe(200);
+    q = await agents.admin.get(`${base}/admin/learning/students/${ids.student}/courses/${courseId}/qualification`);
+    expect(q.body.data.status).toBe("QUALIFIED");
+    expect(await ev("QUALIFICATION_ACHIEVED")).toBe(a0 + 2);
+
+    // Evaluation history preserved.
+    expect(await prisma.practicalSubmission.count({ where: { assignmentId: c2.body.data.id, studentId: ids.student } })).toBe(2);
     expect(await prisma.certificate.count({ where: { studentId: ids.student } })).toBe(0);
   });
 

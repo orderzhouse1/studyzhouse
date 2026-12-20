@@ -65,7 +65,9 @@ export const EVENT_LABELS: Record<string, string> = {
   ASSIGNMENT_PASSED: "اجتياز التاسك",
   ASSIGNMENT_REVISION_REQUIRED: "التاسك يحتاج تعديل",
   ASSIGNMENT_MANUAL_REVIEW: "مراجعة يدوية للتاسك",
-  QUALIFICATION_DECISION: "قرار تأهيل",
+  QUALIFICATION_DECISION: "قرار تأهيل (سجل سابق)",
+  QUALIFICATION_ACHIEVED: "تأهّل تلقائيًا",
+  QUALIFICATION_LOST: "تغيّر التأهيل تلقائيًا",
 };
 
 const SOURCE_LABELS: Record<TimelineItem["source"], { label: string; cls: string }> = {
@@ -80,7 +82,6 @@ export const QUAL_LABELS: Record<string, { label: string; cls: string }> = {
   NOT_STARTED: { label: "لم يبدأ", cls: "bg-slate-100 text-slate-700" },
   IN_PROGRESS: { label: "قيد الإنجاز", cls: "bg-sky-100 text-sky-800" },
   REVISION_REQUIRED: { label: "يحتاج تعديل", cls: "bg-amber-100 text-amber-800" },
-  REQUIREMENTS_MET: { label: "استوفى المتطلبات", cls: "bg-emerald-100 text-emerald-800" },
   QUALIFIED: { label: "مؤهَّل", cls: "bg-emerald-600 text-white" },
   MANUAL_REVIEW_REQUIRED: { label: "يحتاج مراجعة يدوية", cls: "bg-orange-100 text-orange-800" },
 };
@@ -374,7 +375,7 @@ function CourseDetailPanel({
               </table>
             </div>
           </div>
-          <QualificationPanel studentId={studentId} courseId={d.enrollment.course.id} q={d.qualification} onChanged={load} />
+          <QualificationPanel q={d.qualification} />
         </div>
       )}
     </div>
@@ -496,25 +497,8 @@ function IntervalList({ title, items, cls }: { title: string; items: { start: nu
   );
 }
 
-function QualificationPanel({ studentId, courseId, q, onChanged }: { studentId: string; courseId: string; q: Qualification; onChanged: () => void }) {
-  const [status, setStatus] = useState<"QUALIFIED" | "MANUAL_REVIEW_REQUIRED" | "REVISION_REQUIRED">("QUALIFIED");
-  const [reason, setReason] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState<string | null>(null);
+function QualificationPanel({ q }: { q: Qualification }) {
   const lbl = QUAL_LABELS[q.status] ?? QUAL_LABELS.NOT_CONFIGURED;
-  async function decide() {
-    setBusy(true);
-    setMsg(null);
-    try {
-      await trackingApi.decide(studentId, courseId, { status, reason });
-      setReason("");
-      onChanged();
-    } catch (e) {
-      setMsg(e instanceof Error ? e.message : "تعذّر الحفظ.");
-    } finally {
-      setBusy(false);
-    }
-  }
   return (
     <aside className="space-y-3 rounded-2xl border border-border bg-card p-4 shadow-sm">
       <div className="flex items-center justify-between">
@@ -564,27 +548,9 @@ function QualificationPanel({ studentId, courseId, q, onChanged }: { studentId: 
               ))}
             </div>
           ) : null}
-          {q.latestDecision ? (
-            <p className="rounded-lg bg-muted/30 p-2 text-[0.625rem] text-muted-foreground">
-              آخر قرار: {QUAL_LABELS[q.latestDecision.status]?.label ?? q.latestDecision.status} — {q.latestDecision.reason} ({fmtDateTime(q.latestDecision.createdAt)})
-            </p>
-          ) : null}
-          <div className="space-y-2 border-t border-border/60 pt-3 print:hidden">
-            <p className="text-[0.6875rem] font-bold text-heading">قرار مُراجَع (يُسجَّل في سجل العمليات)</p>
-            <select value={status} onChange={(e) => setStatus(e.target.value as typeof status)} className="h-9 w-full rounded-lg border border-border bg-background px-2 text-xs">
-              <option value="QUALIFIED" disabled={q.derivedStatus !== "REQUIREMENTS_MET"}>
-                اعتماد التأهيل {q.derivedStatus !== "REQUIREMENTS_MET" ? "(المتطلبات غير مستوفاة)" : ""}
-              </option>
-              <option value="MANUAL_REVIEW_REQUIRED">يحتاج مراجعة يدوية</option>
-              <option value="REVISION_REQUIRED">يحتاج تعديل</option>
-            </select>
-            <textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={2} placeholder="سبب القرار (إلزامي)" className="w-full rounded-lg border border-border bg-background p-2 text-xs" />
-            {msg ? <p className="text-[0.6875rem] text-destructive">{msg}</p> : null}
-            <Button size="sm" className="w-full" disabled={busy || reason.trim().length < 5} onClick={() => void decide()}>
-              {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null} حفظ القرار
-            </Button>
-            <p className="text-[0.625rem] text-muted-foreground">لا يصدر أي قرار تأهيل شهادة تلقائيًا.</p>
-          </div>
+          <p className="border-t border-border/60 pt-3 text-[0.625rem] text-muted-foreground print:hidden">
+            التأهيل تلقائي بالكامل: تُجتاز المهمة بدرجة أعلى من 80، ويصبح الطالب مؤهَّلًا فور اجتياز جميع المهام الإلزامية واستيفاء متطلبات الكورس، دون اعتماد إداري. لا يُصدر التأهيل شهادة.
+          </p>
         </>
       )}
     </aside>
@@ -597,7 +563,7 @@ const FILTER_GROUPS: Record<string, string[]> = {
   lessons: ["LESSON_OPENED", "LESSON_COMPLETED", "ADMIN_LESSON_COMPLETED"],
   quizzes: ["QUIZ_ATTEMPT", "FINAL_ASSESSMENT_ATTEMPT"],
   assignments: ["ASSIGNMENT_DOWNLOADED", "ASSIGNMENT_SUBMITTED", "AI_EVALUATION_REQUESTED", "AI_EVALUATION_COMPLETED", "ASSIGNMENT_PASSED", "ASSIGNMENT_REVISION_REQUIRED", "ASSIGNMENT_MANUAL_REVIEW"],
-  admin: ["ADMIN_LESSON_COMPLETED", "ADMIN_LESSONS_BULK_COMPLETED", "ADMIN_LESSON_COMPLETION_REVERTED", "QUALIFICATION_DECISION", "ASSIGNMENT_MANUAL_REVIEW"],
+  admin: ["ADMIN_LESSON_COMPLETED", "ADMIN_LESSONS_BULK_COMPLETED", "ADMIN_LESSON_COMPLETION_REVERTED", "QUALIFICATION_DECISION", "QUALIFICATION_ACHIEVED", "QUALIFICATION_LOST", "ASSIGNMENT_MANUAL_REVIEW"],
   certificates: ["CERTIFICATE_ISSUED", "CERTIFICATE_REVOKED", "ENROLLED"],
 };
 

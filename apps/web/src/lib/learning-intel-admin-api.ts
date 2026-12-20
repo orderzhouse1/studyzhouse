@@ -102,7 +102,6 @@ export type LessonDetail = {
 
 export type Qualification = {
   status: string;
-  derivedStatus: string;
   policy: null | { enabled: boolean; requireAllRequiredTasks: boolean; requireLessonQuizzesPassed: boolean; requireFinalAssessment: boolean; minAverageScore: number | null };
   tasks: { assignmentId: string; title: string; lessonTitle: string; isRequired: boolean; attempts: number; bestScore: number | null; latestScore: number | null; latestStatus: string | null; passed: boolean }[];
   missingRequired: string[];
@@ -111,7 +110,6 @@ export type Qualification = {
   finalAssessment: { required: boolean; passed: boolean };
   averageBestScore: number | null;
   skillBreakdown: { key: string; title: string; percent: number }[];
-  latestDecision: null | { status: string; reason: string; reviewerId: string; createdAt: string };
 };
 
 export type CourseDetail = {
@@ -139,7 +137,6 @@ export const trackingApi = {
   logAccess: (id: string, kind: "print" | "view", courseId?: string | null) => send(`POST`, `/students/${id}/report-access`, { kind, courseId: courseId ?? null }),
   csvUrl: (id: string, q: URLSearchParams) => `/api/v1${B}/students/${id}/report.csv?${q}`,
   pdfUrl: (id: string, courseId?: string | null) => `/api/v1${B}/students/${id}/report.pdf${courseId ? `?courseId=${encodeURIComponent(courseId)}` : ""}`,
-  decide: (id: string, courseId: string, body: { status: string; reason: string }) => send<Qualification>("POST", `/students/${id}/courses/${courseId}/qualification-decision`, body),
 };
 
 /* ───── Practical assignments ───── */

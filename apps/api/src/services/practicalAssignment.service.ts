@@ -32,6 +32,7 @@ import { prisma } from "../lib/prisma.js";
 import { writeAuditLog } from "./audit.service.js";
 import { recordServerLearningEvent } from "./learningTelemetry.service.js";
 import { gradingEnabled } from "./practicalActivation.service.js";
+import { syncAutomaticQualificationSafe } from "./qualification.service.js";
 import {
   EVALUATOR_VERSION,
   ProviderPermanentError,
@@ -241,6 +242,10 @@ export async function updateAssignmentAdmin(id: string, input: Partial<Practical
     metadata: { fields: Object.keys(input).filter((k) => k !== "modelAnswerText" && k !== "evaluatorNotes"), modelAnswerChanged },
     req,
   });
+  // Required/qualification flags of a published task change who is qualified.
+  if (before.status === PracticalAssignmentStatus.PUBLISHED && (input.isRequired !== undefined || input.qualificationRelevant !== undefined)) {
+    await syncAutomaticQualificationSafe(before.courseId);
+  }
   return getAssignmentAdmin(id);
 }
 
@@ -378,12 +383,14 @@ export async function publishAssignmentAdmin(id: string, actorId: string, req: R
     data: { status: PracticalAssignmentStatus.PUBLISHED, publishedVersionId: version.id },
   });
   await writeAuditLog({ actorId, action: "PRACTICAL_ASSIGNMENT_PUBLISHED", entityType: "PracticalAssignment", entityId: id, metadata: { version: version.version, passThreshold: a.passThreshold }, req });
+  await syncAutomaticQualificationSafe(a.courseId);
   return getAssignmentAdmin(id);
 }
 
 export async function setAssignmentStatusAdmin(id: string, status: "DRAFT" | "ARCHIVED", actorId: string, req: Request) {
-  await prisma.practicalAssignment.update({ where: { id }, data: { status } });
+  const a = await prisma.practicalAssignment.update({ where: { id }, data: { status } });
   await writeAuditLog({ actorId, action: `PRACTICAL_ASSIGNMENT_${status}`, entityType: "PracticalAssignment", entityId: id, req });
+  await syncAutomaticQualificationSafe(a.courseId);
   return status === "ARCHIVED" ? { id, status } : getAssignmentAdmin(id);
 }
 
@@ -746,6 +753,7 @@ export async function processJob(job: ClaimedJob, provider: PracticalEvaluatorPr
       const type = status === PracticalSubmissionStatus.PASSED ? "ASSIGNMENT_PASSED" : status === PracticalSubmissionStatus.REVISION_REQUIRED ? "ASSIGNMENT_REVISION_REQUIRED" : "ASSIGNMENT_MANUAL_REVIEW";
       await recordServerLearningEvent({ studentId: sub.studentId, type: "AI_EVALUATION_COMPLETED", courseId: sub.courseId, metadata: { submissionId: sub.id, score: scored.totalScore, isMock: out.isMock } });
       await recordServerLearningEvent({ studentId: sub.studentId, type, courseId: sub.courseId, metadata: { submissionId: sub.id, score: scored.totalScore } });
+      await syncAutomaticQualificationSafe(sub.courseId, [sub.studentId]);
     }
     return committed ? status : "lost-lock";
   } catch (e) {
@@ -764,6 +772,7 @@ export async function processJob(job: ClaimedJob, provider: PracticalEvaluatorPr
     const finalStatus = toHuman ? PracticalSubmissionStatus.MANUAL_REVIEW_REQUIRED : PracticalSubmissionStatus.PROCESSING_FAILED;
     await finishJob({ status: EvaluationJobStatus.FAILED, lastError: msg });
     await prisma.practicalSubmission.update({ where: { id: sub.id }, data: { status: finalStatus } });
+    await syncAutomaticQualificationSafe(sub.courseId, [sub.studentId]);
     return finalStatus;
   }
 }
@@ -864,6 +873,7 @@ export async function reviewSubmissionAdmin(submissionId: string, newScore: numb
   ]);
   await writeAuditLog({ actorId, action: "PRACTICAL_MANUAL_REVIEW", entityType: "PracticalSubmission", entityId: submissionId, severity: AuditLogSeverity.WARNING, beforeJson: { score: s.finalScore, status: s.status }, afterJson: { score: newScore, status: newStatus }, metadata: { reason }, req });
   await recordServerLearningEvent({ studentId: s.studentId, type: "ASSIGNMENT_MANUAL_REVIEW", courseId: s.courseId, actorId, source: LearningEventSource.ADMIN, metadata: { submissionId, newScore, newStatus } });
+  await syncAutomaticQualificationSafe(s.courseId, [s.studentId]);
   return { id: submissionId, finalScore: newScore, status: newStatus };
 }
 

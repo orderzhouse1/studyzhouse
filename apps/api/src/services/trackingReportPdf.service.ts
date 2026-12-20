@@ -45,8 +45,7 @@ const QUAL_AR: Record<string, string> = {
   IN_PROGRESS: "قيد التقدم",
   REVISION_REQUIRED: "يتطلب تعديلاً",
   MANUAL_REVIEW_REQUIRED: "بانتظار مراجعة يدوية",
-  REQUIREMENTS_MET: "استوفى المتطلبات — بانتظار قرار الإدارة",
-  QUALIFIED: "مؤهل",
+  QUALIFIED: "مؤهل (تلقائيًا)",
   NOT_QUALIFIED: "غير مؤهل",
 };
 const TRACK_AR: Record<string, string> = {

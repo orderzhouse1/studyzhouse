@@ -1,8 +1,7 @@
 import {
   AssessmentAttemptStatus,
   AssessmentScope,
-  AuditLogSeverity,
-  LearningEventSource,
+  EnrollmentStatus,
   PracticalAssignmentStatus,
   PracticalSubmissionStatus,
   type Prisma,
@@ -13,7 +12,7 @@ import type { Request } from "express";
 import { AppError } from "../lib/AppError.js";
 import { prisma } from "../lib/prisma.js";
 import { writeAuditLog } from "./audit.service.js";
-import { recordServerLearningEvent } from "./learningTelemetry.service.js";
+import { createNotification } from "./notification.service.js";
 
 export type TaskEvidence = {
   assignmentId: string;
@@ -29,8 +28,8 @@ export type TaskEvidence = {
 };
 
 export type QualificationResult = {
+  /** Fully automatic: derived from evaluations and the course policy on every read. */
   status: QualificationStatus;
-  derivedStatus: QualificationStatus;
   policy: {
     enabled: boolean;
     requireAllRequiredTasks: boolean;
@@ -45,14 +44,13 @@ export type QualificationResult = {
   finalAssessment: { required: boolean; passed: boolean };
   averageBestScore: number | null;
   skillBreakdown: { key: string; title: string; percent: number }[];
-  latestDecision: { status: string; reason: string; reviewerId: string; createdAt: Date } | null;
 };
 
 /**
  * Derive qualification for many students of one course in a fixed number of queries.
  */
 export async function computeQualificationForCourse(courseId: string, studentIds: string[]): Promise<Map<string, QualificationResult>> {
-  const [policy, assignments, submissions, quizAssessments, quizAttempts, enrollments, decisions] = await Promise.all([
+  const [policy, assignments, submissions, quizAssessments, quizAttempts, enrollments] = await Promise.all([
     prisma.courseQualificationPolicy.findUnique({ where: { courseId } }),
     prisma.practicalAssignment.findMany({
       where: { courseId, status: PracticalAssignmentStatus.PUBLISHED, qualificationRelevant: true },
@@ -70,7 +68,6 @@ export async function computeQualificationForCourse(courseId: string, studentIds
       select: { assessmentId: true, studentId: true },
     }),
     prisma.enrollment.findMany({ where: { courseId, studentId: { in: studentIds } }, select: { studentId: true, courseFinalPassedAt: true } }),
-    prisma.qualificationDecision.findMany({ where: { courseId, studentId: { in: studentIds } }, orderBy: { createdAt: "desc" } }),
   ]);
 
   const out = new Map<string, QualificationResult>();
@@ -116,31 +113,25 @@ export async function computeQualificationForCourse(courseId: string, studentIds
       skillAgg.set(s.key, cur);
     }
 
-    let derived: QualificationStatus;
+    // Pass rule: a task is passed only with a score strictly above its threshold (80): see isPracticalPass.
+    let status: QualificationStatus;
     const anyActivity = subs.length > 0;
     const inFlight = subs.some((s) => (["QUEUED", "EVALUATING", "UPLOADED"] as string[]).includes(s.status));
     const manual = subs.some((s) => s.status === PracticalSubmissionStatus.MANUAL_REVIEW_REQUIRED);
-    if (!policy?.enabled || assignments.length === 0) derived = "NOT_CONFIGURED";
-    else if (!anyActivity && !quizzes.passed) derived = "NOT_STARTED";
-    else if (manual) derived = "MANUAL_REVIEW_REQUIRED";
+    if (!policy?.enabled || assignments.length === 0) status = "NOT_CONFIGURED";
+    else if (!anyActivity && !quizzes.passed) status = "NOT_STARTED";
+    else if (manual) status = "MANUAL_REVIEW_REQUIRED"; // exceptional human review of an unusable AI result
     else if (
       (!policy.requireAllRequiredTasks || (missingRequired.length === 0 && failedRequired.length === 0)) &&
       quizzes.satisfied &&
       (!policy.requireFinalAssessment || finalPassed) &&
       (policy.minAverageScore == null || (averageBestScore ?? 0) >= policy.minAverageScore)
-    ) derived = "REQUIREMENTS_MET";
-    else if (failedRequired.length > 0 && !inFlight && required.filter((t) => !t.passed).every((t) => t.attempts > 0 && t.latestStatus === "REVISION_REQUIRED")) derived = "REVISION_REQUIRED";
-    else derived = "IN_PROGRESS";
-
-    // An audited QUALIFIED decision only applies when requirements are currently met.
-    const latestDecision = decisions.find((d) => d.studentId === studentId) ?? null;
-    let status: QualificationStatus = derived;
-    if (latestDecision?.status === "QUALIFIED" && derived === "REQUIREMENTS_MET") status = "QUALIFIED";
-    else if (latestDecision && latestDecision.status !== "QUALIFIED" && derived !== "NOT_CONFIGURED") status = latestDecision.status as QualificationStatus;
+    ) status = "QUALIFIED";
+    else if (failedRequired.length > 0 && !inFlight && required.filter((t) => !t.passed).every((t) => t.attempts > 0 && t.latestStatus === "REVISION_REQUIRED")) status = "REVISION_REQUIRED";
+    else status = "IN_PROGRESS";
 
     out.set(studentId, {
       status,
-      derivedStatus: derived,
       policy: policy
         ? {
             enabled: policy.enabled,
@@ -157,7 +148,6 @@ export async function computeQualificationForCourse(courseId: string, studentIds
       finalAssessment: { required: !!policy?.requireFinalAssessment, passed: finalPassed },
       averageBestScore,
       skillBreakdown: [...skillAgg.entries()].map(([key, v]) => ({ key, title: v.title, percent: v.m ? Math.round((v.e / v.m) * 100) : 0 })),
-      latestDecision: latestDecision ? { status: latestDecision.status, reason: latestDecision.reason, reviewerId: latestDecision.reviewerId, createdAt: latestDecision.createdAt } : null,
     });
   }
   return out;
@@ -182,27 +172,70 @@ export async function upsertPolicyAdmin(
     update: { ...input, updatedById: actorId },
   });
   await writeAuditLog({ actorId, action: "QUALIFICATION_POLICY_CHANGED", entityType: "Course", entityId: courseId, beforeJson: (before ?? undefined) as unknown as Prisma.JsonObject, afterJson: p as unknown as Prisma.JsonObject, req });
+  await syncAutomaticQualificationSafe(courseId);
   return p;
 }
 
-/** Audited manual decision. QUALIFIED is only allowed when requirements are met. */
-export async function recordDecisionAdmin(
-  studentId: string,
-  courseId: string,
-  status: "QUALIFIED" | "MANUAL_REVIEW_REQUIRED" | "REVISION_REQUIRED",
-  reason: string,
-  actorId: string,
-  req: Request,
-) {
-  const q = await getQualification(studentId, courseId);
-  if (q.derivedStatus === "NOT_CONFIGURED") throw new AppError("NOT_CONFIGURED", "لم تُضبط متطلبات التأهيل لهذا الكورس بعد.", 400);
-  if (status === "QUALIFIED" && q.derivedStatus !== "REQUIREMENTS_MET") {
-    throw new AppError("REQUIREMENTS_NOT_MET", "لا يمكن اعتماد التأهيل قبل استيفاء جميع المتطلبات الإلزامية.", 400, { missing: q.missingRequired, failed: q.failedRequired });
+/**
+ * Automatic qualification transitions. Qualification itself is always computed live; this records each
+ * change into or out of QUALIFIED exactly once (learning event + audit log), and notifies the student when
+ * they qualify. Serialized per student/course with an advisory lock so concurrent evaluations cannot
+ * double-notify. Safe to call repeatedly. Never touches certificates.
+ */
+export async function syncAutomaticQualification(courseId: string, studentIds?: string[]): Promise<{ qualified: string[]; lost: string[] }> {
+  const ids =
+    studentIds ??
+    (await prisma.enrollment.findMany({ where: { courseId, status: EnrollmentStatus.ACTIVE }, select: { studentId: true } })).map((e) => e.studentId);
+  const result = { qualified: [] as string[], lost: [] as string[] };
+  if (!ids.length) return result;
+  const computed = await computeQualificationForCourse(courseId, ids);
+  const course = await prisma.course.findUnique({ where: { id: courseId }, select: { title: true, slug: true } });
+  for (const studentId of ids) {
+    const q = computed.get(studentId)!;
+    const change = await prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`qual:${studentId}:${courseId}`}))`;
+      const last = await tx.learningEvent.findFirst({
+        where: { studentId, courseId, type: { in: ["QUALIFICATION_ACHIEVED", "QUALIFICATION_LOST"] } },
+        orderBy: { receivedAt: "desc" },
+        select: { type: true },
+      });
+      const isQualified = last?.type === "QUALIFICATION_ACHIEVED";
+      if (q.status === "QUALIFIED" && !isQualified) {
+        await tx.learningEvent.create({ data: { studentId, courseId, type: "QUALIFICATION_ACHIEVED", source: "SERVER", metadata: { automatic: true, averageBestScore: q.averageBestScore } } });
+        return "qualified" as const;
+      }
+      if (q.status !== "QUALIFIED" && isQualified) {
+        await tx.learningEvent.create({ data: { studentId, courseId, type: "QUALIFICATION_LOST", source: "SERVER", metadata: { automatic: true, status: q.status } } });
+        return "lost" as const;
+      }
+      return null;
+    });
+    if (!change) continue;
+    result[change].push(studentId);
+    await writeAuditLog({
+      action: change === "qualified" ? "QUALIFICATION_AUTO_QUALIFIED" : "QUALIFICATION_AUTO_REVOKED",
+      entityType: "Course",
+      entityId: courseId,
+      metadata: { studentId, courseId, status: q.status, automatic: true },
+    });
+    if (change === "qualified") {
+      await createNotification({
+        userId: studentId,
+        type: "SYSTEM",
+        title: "تهانينا! أصبحت مؤهَّلًا عمليًا",
+        body: `اجتزت جميع المهام العملية المطلوبة في «${course?.title ?? "الكورس"}». تأهيلك العملي مُعتمد تلقائيًا.`,
+        actionUrl: course ? `/learn/${course.slug}` : null,
+        metadata: { kind: "PRACTICAL_QUALIFIED", courseId },
+      }).catch((e) => console.error("[qualification] notify failed", e instanceof Error ? e.message : e));
+    }
   }
-  const d = await prisma.qualificationDecision.create({
-    data: { studentId, courseId, status, reason, reviewerId: actorId, evidence: { derived: q.derivedStatus, tasks: q.tasks.map((t) => ({ id: t.assignmentId, best: t.bestScore, passed: t.passed })) } },
-  });
-  await writeAuditLog({ actorId, action: "QUALIFICATION_DECISION", entityType: "QualificationDecision", entityId: d.id, severity: AuditLogSeverity.WARNING, metadata: { studentId, courseId, status, reason }, req });
-  await recordServerLearningEvent({ studentId, courseId, type: "QUALIFICATION_DECISION", actorId, source: LearningEventSource.ADMIN, metadata: { status } });
-  return getQualification(studentId, courseId);
+  return result;
+}
+
+/** Best-effort wrapper for hooks: qualification sync must never break the action that triggered it. */
+export function syncAutomaticQualificationSafe(courseId: string, studentIds?: string[]): Promise<void> {
+  return syncAutomaticQualification(courseId, studentIds).then(
+    () => undefined,
+    (e) => console.error("[qualification] sync failed", e instanceof Error ? e.message : e),
+  );
 }

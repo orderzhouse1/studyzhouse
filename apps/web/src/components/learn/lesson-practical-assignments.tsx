@@ -85,8 +85,7 @@ type StudentQualification = {
 };
 
 const QUAL_LABEL: Record<string, { text: string; tone: string }> = {
-  QUALIFIED: { text: "مؤهَّل", tone: "border-emerald-300 bg-emerald-50 text-emerald-800" },
-  REQUIREMENTS_MET: { text: "استوفيت متطلبات التأهيل — بانتظار اعتماد الإدارة", tone: "border-emerald-300 bg-emerald-50 text-emerald-800" },
+  QUALIFIED: { text: "مؤهَّل — اجتزت جميع المهام المطلوبة وتم تأهيلك تلقائيًا", tone: "border-emerald-300 bg-emerald-50 text-emerald-800" },
   IN_PROGRESS: { text: "قيد التقدّم", tone: "border-sky-200 bg-sky-50 text-sky-800" },
   NOT_STARTED: { text: "لم تبدأ متطلبات التأهيل بعد", tone: "border-border bg-muted/40 text-muted-foreground" },
   REVISION_REQUIRED: { text: "مهام تحتاج إلى تعديل", tone: "border-amber-300 bg-amber-50 text-amber-900" },
