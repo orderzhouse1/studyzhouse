@@ -67,14 +67,14 @@ export function PracticalOverview({ root }: { root: "/admin" | "/super-admin" })
                 ? "غير مُعدّ على الخادم"
                 : ops.provider === "mock"
                   ? "مزوّد اختبار (غير إنتاجي)"
-                  : `${ops.provider === "gemini" ? "Gemini" : ops.provider === "openai" ? "OpenAI" : ops.provider} — ${ops.billingStatus === "unverified" ? "التقييم الحقيقي متوقف" : "مُفعّل ضمن ميزانية"}`}
+                  : `${ops.provider === "gemini" ? "Gemini" : ops.provider === "openai" ? "OpenAI" : ops.provider} — ${ops.gradingEnabled ? "مُشغّل" : "متوقف"}`}
             </p>
-            {ops.aiConfigured && ops.billingStatus === "unverified" ? (
-              <p className="mt-1 text-[0.625rem] text-amber-800">لن تُرسل حلول الطلاب لأي مزوّد حتى يفعّل مدير النظام التقييم بعد تأكيد الشروط.</p>
+            {ops.aiConfigured && !ops.gradingEnabled ? (
+              <p className="mt-1 text-[0.625rem] text-amber-800">لن تُرسل حلول الطلاب للتقييم حتى يشغّله مدير النظام.</p>
             ) : null}
           </div>
           <Kpi label="طابور التقييم" value={`${ops.jobs.QUEUED ?? 0} منتظر · ${ops.jobs.RUNNING ?? 0} جارٍ`} hint={`${ops.jobs.FAILED ?? 0} متعثر`} />
-          <Kpi label="تقييمات آخر 30 يومًا" value={ops.last30Days.evaluations} hint={`متوسط ${(ops.last30Days.avgDurationMs / 1000).toFixed(1)} ث · حد يومي ${ops.dailyLimit}`} />
+          <Kpi label="تقييمات آخر 30 يومًا" value={ops.last30Days.evaluations} hint={`متوسط ${(ops.last30Days.avgDurationMs / 1000).toFixed(1)} ث`} />
           <Kpi label="الاستهلاك (30 يومًا)" value={`$${ops.last30Days.estimatedCostUsd.toFixed(2)}`} hint={`${ops.last30Days.inputTokens.toLocaleString()} إدخال · ${ops.last30Days.outputTokens.toLocaleString()} إخراج`} />
         </section>
       ) : (

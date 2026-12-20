@@ -374,21 +374,12 @@ adminLearningIntelRouter.post(
 );
 
 // ── Real AI grading activation (read: admins; change: SUPER_ADMIN only) ──
-const activationSchema = z.object({
-  enabled: z.boolean(),
-  attestations: z.object({
-    dataProcessingTermsConfirmed: z.boolean(),
-    ageAndRegionConfirmed: z.boolean(),
-    spendingAuthorized: z.boolean(),
-  }),
-  monthlyBudgetUsd: z.number().positive().max(1000).nullable(),
-  note: z.string().max(1000).nullable(),
-});
+const activationSchema = z.object({ enabled: z.boolean() }).strict();
 adminLearningIntelRouter.get(
   "/ai-grading-activation",
   asyncHandler(async (_req, res) => {
     const a = await activation.getActivation();
-    ok(res, { ...a, active: activation.activationGrants(a), envCeilingUsd: Number(process.env.PRACTICAL_AI_MONTHLY_BUDGET_USD) || null, model: process.env.PRACTICAL_GEMINI_MODEL ?? null });
+    ok(res, { ...a, model: process.env.PRACTICAL_GEMINI_MODEL ?? null });
   }),
 );
 adminLearningIntelRouter.put(

@@ -206,9 +206,6 @@ export type AdminSubmission = {
 
 export type AiActivation = {
   enabled: boolean;
-  attestations: { dataProcessingTermsConfirmed: boolean; ageAndRegionConfirmed: boolean; spendingAuthorized: boolean };
-  monthlyBudgetUsd: number | null;
-  note: string | null;
   updatedBy: string | null;
   updatedAt: string | null;
 };
@@ -262,15 +259,12 @@ export const practicalApi = {
       provider: string | null;
       jobs: Record<string, number>;
       last30Days: { evaluations: number; inputTokens: number; outputTokens: number; estimatedCostUsd: number; avgDurationMs: number };
-      dailyLimit: number;
-      billingStatus?: "verified_free" | "verified_budget" | "unverified";
-      billingSource?: "env" | "admin" | "none";
-      monthlyBudgetUsd?: number;
+      gradingEnabled: boolean;
     }>(`/evaluation-ops`),
   academicReview: () => get<{ courses: AcademicReviewCourse[] }>(`/academic-review`),
   approveAcademic: (id: string) => send<AdminAssignment>("POST", `/practical-assignments/${id}/academic-approval`),
-  activation: () => get<AiActivation & { active: boolean; envCeilingUsd: number | null; model: string | null }>(`/ai-grading-activation`),
-  setActivation: (body: Pick<AiActivation, "enabled" | "attestations" | "monthlyBudgetUsd" | "note">) => send<AiActivation>("PUT", `/ai-grading-activation`, body),
+  activation: () => get<AiActivation & { model: string | null }>(`/ai-grading-activation`),
+  setActivation: (enabled: boolean) => send<AiActivation>("PUT", `/ai-grading-activation`, { enabled }),
   readiness: (courseIds?: string[]) =>
     get<{ items: { course: { id: string; title: string; status: string; lessons: number }; qualificationEnabled: boolean; assignments: number; ready: number; published: number; awaitingModelAnswer: number; awaitingAcademicApproval?: number }[] }>(
       `/readiness${courseIds?.length ? `?courseIds=${courseIds.join(",")}` : ""}`,

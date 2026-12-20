@@ -31,7 +31,7 @@ import {
 import { prisma } from "../lib/prisma.js";
 import { writeAuditLog } from "./audit.service.js";
 import { recordServerLearningEvent } from "./learningTelemetry.service.js";
-import { effectiveBilling, reservePracticalBudget } from "./practicalBudget.service.js";
+import { gradingEnabled } from "./practicalActivation.service.js";
 import {
   EVALUATOR_VERSION,
   ProviderPermanentError,
@@ -394,17 +394,14 @@ export async function previewEvaluationAdmin(id: string, sampleText: string, act
   const rubricErrors = validateRubric(a.criteria);
   if (rubricErrors.length) throw new AppError("RUBRIC_INVALID", rubricErrors.join(" "), 400);
   const provider = getProviderOrThrow();
-  let release = () => {};
-  if (!provider.name.startsWith("mock")) {
-    const r = await reservePracticalBudget("preview");
-    if (r.decision !== "ok") throw new AppError("AI_BUDGET_UNAVAILABLE", "التقييم الآلي غير متاح حاليًا.", 503);
-    release = r.release;
+  if (!provider.name.startsWith("mock") && !(await gradingEnabled())) {
+    throw new AppError("AI_GRADING_DISABLED", "التقييم الآلي متوقف حاليًا. يفعّله مدير النظام من إعدادات التقييم.", 503);
   }
-  try {
+  {
   const rubric = a.criteria.map((c) => ({ key: c.key, title: c.title, description: c.description, satisfactory: c.satisfactory, maxPoints: c.maxPoints }));
   const modelAnswer = await buildModelAnswer(id, a.modelAnswerText);
   if (readableCharCount(modelAnswer) < 80) throw new AppError("MODEL_ANSWER_MISSING", "أضف الإجابة النموذجية قبل المعاينة.", 400);
-  // Every provider attempt is audited (and therefore counted against the budget), including failures.
+  // Every provider attempt is audited, including failures.
   let out;
   try {
     out = await provider.evaluate({
@@ -422,8 +419,6 @@ export async function previewEvaluationAdmin(id: string, sampleText: string, act
   await writeAuditLog({ actorId, action: "PRACTICAL_AI_PREVIEW", entityType: "PracticalAssignment", entityId: id, metadata: { provider: out.provider, model: out.model, isMock: out.isMock, inputTokens: out.inputTokens, outputTokens: out.outputTokens, costMicroUsd: out.costMicroUsd }, req });
   const scored = scoreAiResult(out.raw, rubric, a.passThreshold);
   return { isMock: out.isMock, provider: out.provider, model: out.model, ...presentScored(scored) };
-  } finally {
-    release();
   }
 }
 
@@ -476,7 +471,7 @@ export async function listLessonAssignmentsForStudent(studentId: string, lessonI
     instructions: a.instructions,
     isRequired: a.isRequired,
     aiEnabled: a.aiEnabled,
-    // false when this AI-graded assignment cannot currently be evaluated (provider or billing not verified).
+    // false when this AI-graded assignment cannot currently be evaluated (provider not configured or grading switched off).
     evaluationAvailable: !a.aiEnabled || aiAvailable,
     passThreshold: a.passThreshold,
     allowedFormats: a.allowedFormats,
@@ -675,11 +670,6 @@ function backoffMs(attempt: number, hint?: number) {
   return Math.max(hint ?? 0, Math.min(15 * 60_000, 30_000 * 2 ** (attempt - 1)));
 }
 
-export function dailyEvaluationLimit(env = process.env): number {
-  const n = Number(env.PRACTICAL_AI_DAILY_LIMIT);
-  return Number.isFinite(n) && n > 0 ? n : 500;
-}
-
 /** Process a claimed job. Provider failures never become academic failures. */
 export async function processJob(job: ClaimedJob, provider: PracticalEvaluatorProvider | null, workerId = WORKER_ID): Promise<string> {
   const sub = await prisma.practicalSubmission.findUnique({
@@ -703,18 +693,10 @@ export async function processJob(job: ClaimedJob, provider: PracticalEvaluatorPr
     await finishJob({ status: EvaluationJobStatus.QUEUED, attempts: { decrement: 1 }, runAfter: new Date(Date.now() + 15 * 60_000), lastError: "AI_NOT_CONFIGURED" });
     return "not-configured";
   }
-  const since = new Date(Date.now() - 86_400_000);
-  if ((await prisma.practicalEvaluation.count({ where: { createdAt: { gte: since }, isMock: false } })) >= dailyEvaluationLimit()) {
-    await finishJob({ status: EvaluationJobStatus.QUEUED, attempts: { decrement: 1 }, runAfter: new Date(Date.now() + 30 * 60_000), lastError: "DAILY_COST_LIMIT" });
-    return "cost-limited";
-  }
-  if (!provider.name.startsWith("mock")) {
-    const { decision } = await reservePracticalBudget("job");
-    if (decision !== "ok") {
-      // Suspend safely: no provider call, no attempt consumed, no fallback provider.
-      await finishJob({ status: EvaluationJobStatus.QUEUED, attempts: { decrement: 1 }, runAfter: new Date(Date.now() + 60 * 60_000), lastError: decision.toUpperCase().replace(/-/g, "_") });
-      return decision;
-    }
+  if (!provider.name.startsWith("mock") && !(await gradingEnabled())) {
+    // Switched off: wait without consuming retry budget or the student's attempt.
+    await finishJob({ status: EvaluationJobStatus.QUEUED, attempts: { decrement: 1 }, runAfter: new Date(Date.now() + 15 * 60_000), lastError: "AI_GRADING_DISABLED" });
+    return "grading-disabled";
   }
 
   await prisma.practicalSubmission.update({ where: { id: sub.id }, data: { status: PracticalSubmissionStatus.EVALUATING } });
@@ -775,10 +757,11 @@ export async function processJob(job: ClaimedJob, provider: PracticalEvaluatorPr
       return "retry";
     }
     // Exhausted or permanent: route to humans. Never an academic failure.
-    const finalStatus =
-      e instanceof ProviderPermanentError || e instanceof InvalidAiResultError
-        ? PracticalSubmissionStatus.MANUAL_REVIEW_REQUIRED
-        : PracticalSubmissionStatus.PROCESSING_FAILED;
+    // Provider/API errors (auth, quota, outages) never consume the student's attempt: PROCESSING_FAILED is
+    // not counted and an identical resubmission requeues it. Content-related outcomes (unusable AI result,
+    // model refusal) go to a human reviewer.
+    const toHuman = e instanceof InvalidAiResultError || (e instanceof ProviderPermanentError && e.code === "MODEL_REFUSAL");
+    const finalStatus = toHuman ? PracticalSubmissionStatus.MANUAL_REVIEW_REQUIRED : PracticalSubmissionStatus.PROCESSING_FAILED;
     await finishJob({ status: EvaluationJobStatus.FAILED, lastError: msg });
     await prisma.practicalSubmission.update({ where: { id: sub.id }, data: { status: finalStatus } });
     return finalStatus;
@@ -920,14 +903,11 @@ export async function evaluationOpsSummary() {
       estimatedCostUsd: (evals._sum.costMicroUsd ?? 0) / 1_000_000,
       avgDurationMs: Math.round(evals._avg.durationMs ?? 0),
     },
-    dailyLimit: dailyEvaluationLimit(),
-    billingStatus: (await effectiveBilling()).status,
-    billingSource: (await effectiveBilling()).source,
-    monthlyBudgetUsd: (await effectiveBilling()).budgetUsd || Number(process.env.PRACTICAL_AI_MONTHLY_BUDGET_USD) || 0,
+    gradingEnabled: await gradingEnabled(),
   };
 }
 
-/** Real (non-mock) evaluation possible right now: provider configured AND billing explicitly verified. Mock (non-prod) always available. */
+/** Real (non-mock) evaluation possible right now: provider configured AND switched on by SUPER_ADMIN. Mock (non-prod) always available. */
 export async function practicalAiAvailable(env = process.env): Promise<boolean> {
   let p: PracticalEvaluatorProvider | null = null;
   try {
@@ -936,7 +916,7 @@ export async function practicalAiAvailable(env = process.env): Promise<boolean> 
     return false;
   }
   if (!p) return false;
-  return p.name.startsWith("mock") || (await effectiveBilling(env)).status !== "unverified";
+  return p.name.startsWith("mock") || (await gradingEnabled());
 }
 
 function resolveSafe() {

@@ -455,10 +455,10 @@ describeIntegration("Learning intelligence (TEST_DATABASE_URL, mock AI provider)
     // Permanent provider error → manual review.
     const p = await agents.student2.post(url).set("Origin", O).send({ fileName: "p.txt", dataUrl: txt(`[[MOCK_FAIL_PERMANENT]]${LONG}`) });
     await drainQueue();
-    expect((await prisma.practicalSubmission.findUniqueOrThrow({ where: { id: p.body.data.submissionId } })).status).toBe("MANUAL_REVIEW_REQUIRED");
-    // Failed-processing attempts are excluded from the attempt count
+    expect((await prisma.practicalSubmission.findUniqueOrThrow({ where: { id: p.body.data.submissionId } })).status).toBe("PROCESSING_FAILED"); // provider API error: never an academic attempt
+    // Failed-processing attempts (transient and permanent provider errors) are excluded from the attempt count
     const list = await agents.student2.get(`${base}/student/lessons/${lessonId}/practical-assignments`);
-    expect(list.body.data.items[0].attemptsUsed).toBe(1);
+    expect(list.body.data.items[0].attemptsUsed).toBe(0);
   });
 
   it("invalid AI output is retried then routed to manual review; audited manual review keeps original AI record", async () => {
@@ -531,32 +531,30 @@ describeIntegration("Learning intelligence (TEST_DATABASE_URL, mock AI provider)
 
   /* ───────────── Financial gate (fail-closed) — fake non-mock provider, never a real API ───────────── */
 
-  describe("practical AI financial gate", () => {
+  describe("practical AI grading switch (no application spending limits)", () => {
     const saved: Record<string, string | undefined> = {};
-    const KEYS = ["PRACTICAL_AI_PROVIDER", "PRACTICAL_AI_BILLING_STATUS", "PRACTICAL_AI_MONTHLY_BUDGET_USD", "PRACTICAL_AI_RESERVE_USD_PER_EVAL", "PRACTICAL_GEMINI_INPUT_USD_PER_MTOK", "PRACTICAL_GEMINI_OUTPUT_USD_PER_MTOK", "PRACTICAL_GEMINI_API_KEY", "PRACTICAL_GEMINI_MODEL", "OPENAI_API_KEY", "OPENAI_PRACTICAL_MODEL"];
-    let budget: typeof import("../services/practicalBudget.service.js");
+    const KEYS = ["PRACTICAL_AI_PROVIDER", "PRACTICAL_AI_DAILY_LIMIT", "PRACTICAL_GEMINI_API_KEY", "PRACTICAL_GEMINI_MODEL", "OPENAI_API_KEY", "OPENAI_PRACTICAL_MODEL"];
+    const P = () => import("../services/practicalEvaluator.provider.js");
     let calls = 0;
-    const COST = 30_000; // 0.03 USD per fake evaluation
+    let mode: "ok" | "transient" | "api-error" | "refusal" = "ok";
     const fake = {
       name: "fake-gemini",
       async evaluate(input: import("../services/practicalEvaluator.provider.js").EvaluationInput) {
         calls++;
-        await new Promise((r) => setTimeout(r, 150));
-        const out = await new (await import("../services/practicalEvaluator.provider.js")).MockPracticalEvaluator().evaluate({ ...input, submissionText: `[[MOCK_SCORE:70]] ${input.submissionText}` });
-        return { ...out, provider: "fake-gemini", model: "fake", isMock: false, inputTokens: 1000, outputTokens: 500, costMicroUsd: COST };
+        const prov = await P();
+        if (mode === "transient") throw new prov.ProviderTransientError("gemini 429");
+        if (mode === "api-error") throw new prov.ProviderPermanentError("gemini 403: permission", "GEMINI_403");
+        if (mode === "refusal") throw new prov.ProviderPermanentError("gemini blocked: SAFETY", "MODEL_REFUSAL");
+        const out = await new prov.MockPracticalEvaluator().evaluate({ ...input, submissionText: `[[MOCK_SCORE:70]] ${input.submissionText}` });
+        return { ...out, provider: "fake-gemini", model: "fake", isMock: false, inputTokens: 1000, outputTokens: 500, costMicroUsd: 30_000 };
       },
-    };
-    const budgetEnv = {
-      PRACTICAL_AI_BILLING_STATUS: "verified_budget",
-      PRACTICAL_AI_MONTHLY_BUDGET_USD: "0.10",
-      PRACTICAL_AI_RESERVE_USD_PER_EVAL: "0.05",
-      PRACTICAL_GEMINI_INPUT_USD_PER_MTOK: "0.1",
-      PRACTICAL_GEMINI_OUTPUT_USD_PER_MTOK: "0.4",
     };
     let attemptNo = 100;
     const created: string[] = [];
-
-    /** Direct fixture: a queued submission+job on the published assignment (bypasses per-student in-flight limits). */
+    async function setSwitch(enabled: boolean) {
+      await prisma.appSetting.upsert({ where: { key: "practical_ai_activation" }, create: { key: "practical_ai_activation", valueJson: { enabled } }, update: { valueJson: { enabled } } });
+      (await import("../services/practicalActivation.service.js")).__resetActivationCache();
+    }
     async function queuedSubmission() {
       const a = await prisma.practicalAssignment.findUniqueOrThrow({ where: { id: assignmentId } });
       const s = await prisma.practicalSubmission.create({
@@ -565,186 +563,103 @@ describeIntegration("Learning intelligence (TEST_DATABASE_URL, mock AI provider)
       created.push(s.id);
       return s.id;
     }
-    async function wipeMonthSpend() {
-      await prisma.practicalEvaluation.updateMany({ where: { isMock: false }, data: { createdAt: new Date("2020-01-01T00:00:00Z") } });
-      await prisma.evaluationJob.updateMany({ where: { status: "RUNNING" }, data: { status: "FAILED", lockedAt: null, lockedBy: null } });
-      await prisma.evaluationJob.updateMany({ where: { status: "QUEUED" }, data: { status: "FAILED" } });
-      await prisma.evaluationJob.updateMany({ where: { attempts: { gt: 1 } }, data: { attempts: 1 } });
-      await prisma.auditLog.deleteMany({ where: { action: "PRACTICAL_AI_PREVIEW" } });
+    async function claimFor(id: string, worker: string) {
+      await prisma.evaluationJob.updateMany({ where: { status: "QUEUED", submissionId: { not: id } }, data: { status: "FAILED" } });
+      const job = await svc.claimNextJob(worker);
+      expect(job?.submissionId).toBe(id);
+      return job!;
     }
 
     beforeAll(async () => {
       for (const k of KEYS) saved[k] = process.env[k];
-      budget = await import("../services/practicalBudget.service.js");
       await drainQueue();
     });
     afterAll(async () => {
       for (const k of KEYS) (saved[k] === undefined ? delete process.env[k] : (process.env[k] = saved[k]));
       await prisma.practicalSubmission.deleteMany({ where: { id: { in: created } } });
+      await prisma.appSetting.deleteMany({ where: { key: "practical_ai_activation" } });
+      (await import("../services/practicalActivation.service.js")).__resetActivationCache();
     });
 
-    it("unknown billing status blocks every real call without consuming attempts; label 'free' is not enough", async () => {
-      await wipeMonthSpend();
-      for (const status of [undefined, "free", "unknown", "VERIFIED-FREE"]) {
-        if (status === undefined) delete process.env.PRACTICAL_AI_BILLING_STATUS;
-        else process.env.PRACTICAL_AI_BILLING_STATUS = status;
-        const id = await queuedSubmission();
-        const job = await svc.claimNextJob("gate");
-        expect(job?.submissionId).toBe(id);
-        calls = 0;
-        expect(await svc.processJob(job!, fake, "gate")).toBe("billing-unverified");
-        expect(calls).toBe(0);
-        const j = await prisma.evaluationJob.findUniqueOrThrow({ where: { submissionId: id } });
-        expect(j.status).toBe("QUEUED");
-        expect(j.attempts).toBe(0);
-        expect(j.lastError).toBe("BILLING_UNVERIFIED");
-        await prisma.evaluationJob.update({ where: { id: j.id }, data: { status: "FAILED" } });
-      }
-    });
-
-    it("zero / missing budget or missing pricing never authorizes billed calls", async () => {
-      await wipeMonthSpend();
-      for (const patch of [{ PRACTICAL_AI_MONTHLY_BUDGET_USD: "0" }, { PRACTICAL_AI_MONTHLY_BUDGET_USD: "" }, { PRACTICAL_GEMINI_INPUT_USD_PER_MTOK: "" }, { PRACTICAL_AI_RESERVE_USD_PER_EVAL: "0" }]) {
-        const env = { ...process.env, ...budgetEnv, ...patch } as NodeJS.ProcessEnv;
-        expect((await budget.reservePracticalBudget("job", env)).decision).toBe("budget-misconfigured");
-        expect((await budget.reservePracticalBudget("preview", env)).decision).toBe("budget-misconfigured");
-      }
-    });
-
-    it("concurrent workers: reservations are atomic; spend is recorded; budget exhaustion suspends safely", async () => {
-      await wipeMonthSpend();
-      Object.assign(process.env, budgetEnv);
-      const a = await queuedSubmission();
-      const b = await queuedSubmission();
-      const jobs = await Promise.all([svc.claimNextJob("c1"), svc.claimNextJob("c2")]);
-      expect(jobs.filter(Boolean)).toHaveLength(2);
+    it("switched OFF (default): no provider call, job waits, no attempt consumed", async () => {
+      await prisma.appSetting.deleteMany({ where: { key: "practical_ai_activation" } });
+      (await import("../services/practicalActivation.service.js")).__resetActivationCache();
+      const id = await queuedSubmission();
       calls = 0;
-      // 2 RUNNING × 0.05 = 0.10 ≤ budget 0.10 → both allowed.
-      const res = await Promise.all([svc.processJob(jobs[0]!, fake, "c1"), svc.processJob(jobs[1]!, fake, "c2")]);
-      expect(calls).toBe(2);
-      expect(res.every((r) => r === "REVISION_REQUIRED")).toBe(true);
-      const evs = await prisma.practicalEvaluation.findMany({ where: { submissionId: { in: [a, b] } } });
-      expect(evs.map((e) => e.costMicroUsd)).toEqual([COST, COST]);
-      expect(evs.every((e) => e.totalScore === 70 && !e.passed)).toBe(true);
-
-      // Spent 0.06; another call needs 0.06 + 0.05 > 0.10 → exhausted, no call, no attempt consumed.
-      const c = await queuedSubmission();
-      const j = await svc.claimNextJob("c3");
-      calls = 0;
-      expect(await svc.processJob(j!, fake, "c3")).toBe("budget-exhausted");
+      expect(await svc.processJob(await claimFor(id, "off"), fake, "off")).toBe("grading-disabled");
       expect(calls).toBe(0);
-      const cj = await prisma.evaluationJob.findUniqueOrThrow({ where: { submissionId: c } });
-      expect([cj.status, cj.attempts, cj.lastError]).toEqual(["QUEUED", 0, "BUDGET_EXHAUSTED"]);
-      expect((await prisma.practicalSubmission.findUniqueOrThrow({ where: { id: c } })).status).toBe("QUEUED");
-      await prisma.evaluationJob.update({ where: { id: cj.id }, data: { status: "FAILED" } });
+      const j = await prisma.evaluationJob.findUniqueOrThrow({ where: { submissionId: id } });
+      expect([j.status, j.attempts, j.lastError]).toEqual(["QUEUED", 0, "AI_GRADING_DISABLED"]);
+      expect((await prisma.practicalSubmission.findUniqueOrThrow({ where: { id } })).status).toBe("QUEUED");
     });
 
-    it("three simultaneous claims: provider calls never exceed budget / reservation (released denials may let later checks fit)", async () => {
-      await wipeMonthSpend();
-      Object.assign(process.env, budgetEnv);
-      for (let i = 0; i < 3; i++) await queuedSubmission();
-      const jobs = (await Promise.all(["d1", "d2", "d3"].map((w) => svc.claimNextJob(w)))).filter(Boolean);
-      expect(jobs).toHaveLength(3);
+    it("switched ON: grades with no budget, reservation or daily limit; cost is still recorded for reporting", async () => {
+      await setSwitch(true);
+      process.env.PRACTICAL_AI_DAILY_LIMIT = "1"; // legacy variable: must be ignored
+      mode = "ok";
       calls = 0;
-      const res = await Promise.all(jobs.map((j, i) => svc.processJob(j!, fake, `d${i + 1}`)));
-      expect(calls).toBeLessThanOrEqual(2); // 0.10 / 0.05
-      expect(res.filter((r) => r === "budget-exhausted").length).toBeGreaterThanOrEqual(1);
-      const spent = (await prisma.practicalEvaluation.aggregate({ where: { isMock: false, createdAt: { gte: budget.monthStartUtc() } }, _sum: { costMicroUsd: true } }))._sum.costMicroUsd ?? 0;
-      expect(spent).toBeLessThanOrEqual(100_000);
-      await prisma.evaluationJob.updateMany({ where: { lastError: "BUDGET_EXHAUSTED" }, data: { status: "FAILED" } });
+      for (let i = 0; i < 3; i++) {
+        const id = await queuedSubmission();
+        expect(await svc.processJob(await claimFor(id, `on${i}`), fake, `on${i}`)).toBe("REVISION_REQUIRED");
+        expect((await prisma.practicalEvaluation.findFirstOrThrow({ where: { submissionId: id } })).costMicroUsd).toBe(30_000);
+      }
+      expect(calls).toBe(3);
     });
 
-    it("concurrent admin previews: at most budget/reserve in flight; release frees the slot", async () => {
-      await wipeMonthSpend();
-      const env = { ...process.env, ...budgetEnv } as NodeJS.ProcessEnv;
-      const r = await Promise.all([1, 2, 3, 4, 5].map(() => budget.reservePracticalBudget("preview", env)));
-      expect(r.filter((x) => x.decision === "ok")).toHaveLength(2);
-      expect(budget.__inFlightPreviews()).toBe(2);
-      r.forEach((x) => x.release());
-      r.forEach((x) => x.release()); // idempotent
-      expect(budget.__inFlightPreviews()).toBe(0);
-    });
-
-    it("admin preview cannot bypass the gate (unverified → 503, provider not configured → 503)", async () => {
-      await wipeMonthSpend();
-      process.env.PRACTICAL_AI_PROVIDER = "gemini";
-      process.env.PRACTICAL_GEMINI_API_KEY = "fake-key-never-called";
-      process.env.PRACTICAL_GEMINI_MODEL = "fake-model";
-      delete process.env.PRACTICAL_AI_BILLING_STATUS;
-      const url = `${base}/admin/learning/practical-assignments/${assignmentId}/preview`;
-      const r1 = await agents.admin.post(url).set("Origin", O).send({ sampleText: LONG });
-      expect(r1.status).toBe(503);
-      expect(r1.body.error?.code ?? r1.body.code).toBe("AI_BUDGET_UNAVAILABLE");
-      delete process.env.PRACTICAL_GEMINI_MODEL;
-      const r2 = await agents.admin.post(url).set("Origin", O).send({ sampleText: LONG });
-      expect(r2.status).toBe(503);
-      expect(await prisma.auditLog.count({ where: { action: "PRACTICAL_AI_PREVIEW", entityId: assignmentId } })).toBe(0);
-    });
-
-    it("failed/retried provider attempts and previews count against the budget; recorded preview costs too", async () => {
-      await wipeMonthSpend();
-      const env = { ...process.env, ...budgetEnv } as NodeJS.ProcessEnv;
-      expect(await budget.committedMicroUsd(prisma, 50_000)).toBe(0);
+    it("provider quota/transient error (429): retried later, submission stays queued, attempt not consumed", async () => {
+      await setSwitch(true);
+      mode = "transient";
       const id = await queuedSubmission();
-      await prisma.evaluationJob.update({ where: { submissionId: id }, data: { attempts: 2, status: "FAILED" } }); // one extra attempt
-      expect(await budget.committedMicroUsd(prisma, 50_000)).toBe(50_000);
-      await prisma.auditLog.create({ data: { actorId: ids.admin, action: "PRACTICAL_AI_PREVIEW", entityType: "PracticalAssignment", entityId: assignmentId, metadataJson: { isMock: false, failed: true } } });
-      await prisma.auditLog.create({ data: { actorId: ids.admin, action: "PRACTICAL_AI_PREVIEW", entityType: "PracticalAssignment", entityId: assignmentId, metadataJson: { isMock: false, costMicroUsd: 1234 } } });
-      expect(await budget.committedMicroUsd(prisma, 50_000)).toBe(50_000 + 50_000 + 1234);
-      expect((await budget.reservePracticalBudget("preview", env)).decision).toBe("budget-exhausted");
+      expect(await svc.processJob(await claimFor(id, "q"), fake, "q")).toBe("retry");
+      const j = await prisma.evaluationJob.findUniqueOrThrow({ where: { submissionId: id } });
+      expect(j.status).toBe("QUEUED");
+      expect(j.runAfter.getTime()).toBeGreaterThan(Date.now());
+      expect((await prisma.practicalSubmission.findUniqueOrThrow({ where: { id } })).status).toBe("QUEUED");
+      await prisma.evaluationJob.update({ where: { id: j.id }, data: { status: "FAILED" } });
     });
 
-    it("month boundary: last month's spend does not count this month; this month's does", async () => {
-      await wipeMonthSpend();
+    it("provider API error (403): PROCESSING_FAILED (not counted as an attempt); model refusal goes to a human", async () => {
+      await setSwitch(true);
+      mode = "api-error";
       const id = await queuedSubmission();
-      await prisma.practicalEvaluation.create({ data: { submissionId: id, provider: "fake", model: "fake", evaluatorVersion: "t", isMock: false, totalScore: 50, passed: false, needsManualReview: false, resultJson: {}, costMicroUsd: 70_000, durationMs: 1, createdAt: new Date() } });
-      await prisma.evaluationJob.update({ where: { submissionId: id }, data: { status: "SUCCEEDED" } });
-      const now = new Date();
-      expect(await budget.committedMicroUsd(prisma, 50_000, now)).toBe(70_000);
-      const nextMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1, 0, 0, 1));
-      expect(await budget.committedMicroUsd(prisma, 50_000, nextMonth)).toBe(0);
-      const lastMsEndOfMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1) - 1);
-      expect(await budget.committedMicroUsd(prisma, 50_000, lastMsEndOfMonth)).toBe(70_000);
+      expect(await svc.processJob(await claimFor(id, "e"), fake, "e")).toBe("PROCESSING_FAILED");
+      mode = "refusal";
+      const id2 = await queuedSubmission();
+      expect(await svc.processJob(await claimFor(id2, "r"), fake, "r")).toBe("MANUAL_REVIEW_REQUIRED");
+      mode = "ok";
     });
 
     it("duplicate evaluation prevention: an already-evaluated submission is never sent to the provider again", async () => {
-      await wipeMonthSpend();
-      Object.assign(process.env, { ...budgetEnv, PRACTICAL_AI_MONTHLY_BUDGET_USD: "10" });
+      await setSwitch(true);
+      mode = "ok";
       const id = await queuedSubmission();
-      const j1 = await svc.claimNextJob("e1");
       calls = 0;
-      await svc.processJob(j1!, fake, "e1");
+      await svc.processJob(await claimFor(id, "e1"), fake, "e1");
       expect(calls).toBe(1);
       await prisma.evaluationJob.update({ where: { submissionId: id }, data: { status: "QUEUED", runAfter: new Date() } });
-      const j2 = await svc.claimNextJob("e2");
-      expect(await svc.processJob(j2!, fake, "e2")).toBe("already-evaluated");
+      expect(await svc.processJob(await claimFor(id, "e2"), fake, "e2")).toBe("already-evaluated");
       expect(calls).toBe(1);
       expect(await prisma.practicalEvaluation.count({ where: { submissionId: id } })).toBe(1);
     });
 
-    it("worker restart: a stale RUNNING job keeps its reservation until reclaimed, then is processed once", async () => {
-      await wipeMonthSpend();
-      Object.assign(process.env, { ...budgetEnv, PRACTICAL_AI_MONTHLY_BUDGET_USD: "10" });
-      const id = await queuedSubmission();
-      await prisma.evaluationJob.update({ where: { submissionId: id }, data: { status: "RUNNING", lockedBy: "dead", lockedAt: new Date(Date.now() - 30 * 60_000), attempts: 1 } });
-      expect(await budget.committedMicroUsd(prisma, 50_000)).toBe(50_000);
-      const j = await svc.claimNextJob("alive");
-      expect(j?.submissionId).toBe(id);
-      calls = 0;
-      await svc.processJob(j!, fake, "alive");
-      expect(calls).toBe(1);
-      // The reclaimed attempt (attempts=2) remains counted as one extra, unrecorded-cost attempt.
-      expect(await budget.committedMicroUsd(prisma, 50_000)).toBe(COST + 50_000);
+    it("admin preview cannot bypass the switch (OFF → 503 before any provider call)", async () => {
+      await setSwitch(false);
+      process.env.PRACTICAL_AI_PROVIDER = "gemini";
+      process.env.PRACTICAL_GEMINI_API_KEY = "fake-key-never-called";
+      process.env.PRACTICAL_GEMINI_MODEL = "fake-model";
+      const r = await agents.admin.post(`${base}/admin/learning/practical-assignments/${assignmentId}/preview`).set("Origin", O).send({ sampleText: LONG });
+      expect(r.status).toBe(503);
+      expect(r.body.error.code).toBe("AI_GRADING_DISABLED");
+      process.env.PRACTICAL_AI_PROVIDER = "mock";
     });
 
     it("no automatic OpenAI fallback; students cannot submit when evaluation is unavailable", async () => {
-      await wipeMonthSpend();
+      await setSwitch(true);
       delete process.env.PRACTICAL_AI_PROVIDER;
       delete process.env.PRACTICAL_GEMINI_API_KEY;
       delete process.env.PRACTICAL_GEMINI_MODEL;
       process.env.OPENAI_API_KEY = "sk-fake-never-called";
       process.env.OPENAI_PRACTICAL_MODEL = "fake";
-      process.env.PRACTICAL_AI_BILLING_STATUS = "verified_budget";
       expect(await svc.practicalAiAvailable()).toBe(false);
       const list = await agents.student.get(`${base}/student/lessons/${lessonId}/practical-assignments`);
       expect(list.body.data.items.find((x: { id: string }) => x.id === assignmentId).evaluationAvailable).toBe(false);
@@ -752,8 +667,8 @@ describeIntegration("Learning intelligence (TEST_DATABASE_URL, mock AI provider)
       const r = await agents.student.post(`${base}/student/practical-assignments/${assignmentId}/submissions`).set("Origin", O).send({ fileName: "x.txt", dataUrl: txt(LONG) });
       expect(r.status).toBe(503);
       expect(await prisma.practicalSubmission.count({ where: { assignmentId } })).toBe(before);
-      // A queued job with no provider waits; nothing is called.
       const id = await queuedSubmission();
+      await prisma.evaluationJob.updateMany({ where: { status: "QUEUED", submissionId: { not: id } }, data: { status: "FAILED" } });
       await svc.runEvaluationBatch(1);
       const j = await prisma.evaluationJob.findUniqueOrThrow({ where: { submissionId: id } });
       expect([j.status, j.lastError, j.attempts]).toEqual(["QUEUED", "AI_NOT_CONFIGURED", 0]);
@@ -765,7 +680,7 @@ describeIntegration("Learning intelligence (TEST_DATABASE_URL, mock AI provider)
 
   describe("academic review and grading activation", () => {
     const savedEnv: Record<string, string | undefined> = {};
-    const KEYS = ["PRACTICAL_AI_PROVIDER", "PRACTICAL_AI_BILLING_STATUS", "PRACTICAL_GEMINI_API_KEY", "PRACTICAL_GEMINI_MODEL", "PRACTICAL_AI_MONTHLY_BUDGET_USD", "PRACTICAL_AI_RESERVE_USD_PER_EVAL", "PRACTICAL_GEMINI_INPUT_USD_PER_MTOK", "PRACTICAL_GEMINI_OUTPUT_USD_PER_MTOK"];
+    const KEYS = ["PRACTICAL_AI_PROVIDER", "PRACTICAL_GEMINI_API_KEY", "PRACTICAL_GEMINI_MODEL"];
     let draftId: string;
     beforeAll(() => {
       for (const k of KEYS) savedEnv[k] = process.env[k];
@@ -813,43 +728,35 @@ describeIntegration("Learning intelligence (TEST_DATABASE_URL, mock AI provider)
       expect(stu.body.data.items.some((x: { id: string }) => x.id === draftId)).toBe(false);
     });
 
-    it("activation: SUPER_ADMIN only, needs all attestations + budget, takes effect without restart, and is reversible", async () => {
+    it("activation toggle: SUPER_ADMIN only, single ON/OFF, takes effect without restart, audited, reversible", async () => {
       process.env.PRACTICAL_AI_PROVIDER = "gemini";
       process.env.PRACTICAL_GEMINI_API_KEY = "fake-key-never-called";
       process.env.PRACTICAL_GEMINI_MODEL = "fake-model";
-      process.env.PRACTICAL_AI_MONTHLY_BUDGET_USD = "1";
-      process.env.PRACTICAL_AI_RESERVE_USD_PER_EVAL = "0.01";
-      process.env.PRACTICAL_GEMINI_INPUT_USD_PER_MTOK = "0.25";
-      process.env.PRACTICAL_GEMINI_OUTPUT_USD_PER_MTOK = "1.5";
-      delete process.env.PRACTICAL_AI_BILLING_STATUS;
       const url = `${base}/admin/learning/ai-grading-activation`;
-      const all = { dataProcessingTermsConfirmed: true, ageAndRegionConfirmed: true, spendingAuthorized: true };
-      expect((await agents.admin.get(url)).body.data.active).toBe(false);
+      const g = await agents.admin.get(url);
+      expect(g.status).toBe(200);
+      expect(g.body.data.enabled).toBe(false);
       expect(await svc.practicalAiAvailable()).toBe(false);
 
-      expect((await agents.admin.put(url).set("Origin", O).send({ enabled: true, attestations: all, monthlyBudgetUsd: 0.5, note: null })).status).toBe(403);
-      const partial = await agents.superAdmin.put(url).set("Origin", O).send({ enabled: true, attestations: { ...all, ageAndRegionConfirmed: false }, monthlyBudgetUsd: 0.5, note: null });
-      expect(partial.status).toBe(400);
-      expect((await agents.superAdmin.put(url).set("Origin", O).send({ enabled: true, attestations: all, monthlyBudgetUsd: null, note: null })).status).toBe(400);
+      expect((await agents.admin.put(url).set("Origin", O).send({ enabled: true })).status).toBe(403);
+      expect((await agents.student.put(url).set("Origin", O).send({ enabled: true })).status).toBe(403);
+      expect((await agents.superAdmin.put(url).set("Origin", O).send({ enabled: true, monthlyBudgetUsd: 5 })).status).toBe(400);
+      expect((await agents.superAdmin.put(url).set("Origin", O).send({ enabled: "yes" })).status).toBe(400);
       expect(await svc.practicalAiAvailable()).toBe(false);
 
-      const on = await agents.superAdmin.put(url).set("Origin", O).send({ enabled: true, attestations: all, monthlyBudgetUsd: 0.5, note: "QA" });
+      const on = await agents.superAdmin.put(url).set("Origin", O).send({ enabled: true });
       expect(on.status).toBe(200);
       expect(await svc.practicalAiAvailable()).toBe(true);
-      const budget = await import("../services/practicalBudget.service.js");
-      const eff = await budget.effectiveBilling();
-      expect(eff).toEqual({ status: "verified_budget", budgetUsd: 0.5, source: "admin" }); // never "verified_free"
+      expect((await agents.admin.get(url)).body.data.enabled).toBe(true);
       const ops = await agents.superAdmin.get(`${base}/admin/learning/evaluation-ops`);
-      expect(ops.body.data.billingSource).toBe("admin");
+      expect(ops.body.data.gradingEnabled).toBe(true);
+      expect(ops.body.data).not.toHaveProperty("monthlyBudgetUsd");
       expect(await prisma.auditLog.count({ where: { action: "PRACTICAL_AI_GRADING_ENABLED" } })).toBeGreaterThanOrEqual(1);
 
-      // Admin budget can only lower the env ceiling.
-      await agents.superAdmin.put(url).set("Origin", O).send({ enabled: true, attestations: all, monthlyBudgetUsd: 50, note: null });
-      expect((await budget.effectiveBilling()).budgetUsd).toBe(1);
-
-      const off = await agents.superAdmin.put(url).set("Origin", O).send({ enabled: false, attestations: all, monthlyBudgetUsd: 0.5, note: null });
+      const off = await agents.superAdmin.put(url).set("Origin", O).send({ enabled: false });
       expect(off.status).toBe(200);
       expect(await svc.practicalAiAvailable()).toBe(false);
+      expect(await prisma.auditLog.count({ where: { action: "PRACTICAL_AI_GRADING_DISABLED" } })).toBeGreaterThanOrEqual(1);
       const r = await agents.student.post(`${base}/student/practical-assignments/${assignmentId}/submissions`).set("Origin", O).send({ fileName: "x.txt", dataUrl: txt(LONG) });
       expect(r.status).toBe(503);
       expect(r.body.error.message).toMatch(/غير متاح/);
