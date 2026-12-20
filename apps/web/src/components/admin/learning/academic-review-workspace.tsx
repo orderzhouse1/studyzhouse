@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertTriangle, CheckCircle2, ClipboardCheck, ExternalLink, FileText, Loader2, Lock, ShieldCheck } from "lucide-react";
+import { CheckCircle2, ClipboardCheck, ExternalLink, FileText, Loader2, Lock, ShieldCheck } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
@@ -90,10 +90,6 @@ export function AcademicReviewWorkspace({ root }: { root: "/admin" | "/super-adm
         </Link>
       </header>
 
-      <p className="flex items-start gap-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900">
-        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-        المسودات المولّدة أُعدّت من عناوين الدروس وهيكل الكورس فقط، دون الاطلاع على فيديوهات الدروس أو ملفات التمارين. تأكد من مطابقة كل مهمة لمحتوى الدرس الفعلي قبل الاعتماد.
-      </p>
 
       {error ? <p className="text-sm text-destructive">{error}</p> : null}
       {msg ? <p className={cn("text-sm", msg.ok ? "text-emerald-700" : "text-destructive")}>{msg.text}</p> : null}

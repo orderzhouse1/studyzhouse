@@ -105,7 +105,7 @@ export function PracticalCourseManager({ courseId, root }: { courseId: string; r
                     <div key={l.id} className="rounded-lg px-2 py-1.5 hover:bg-muted/30">
                       <div className="flex items-center justify-between gap-2">
                         <span className="truncate text-xs font-semibold text-heading">{l.title}</span>
-                        <button type="button" onClick={() => void addFor(l.id)} className="inline-flex shrink-0 items-center gap-0.5 rounded-md px-1.5 py-0.5 text-[0.6875rem] font-semibold text-primary hover:bg-primary/10" aria-label={`إضافة مهمة لدرس ${l.title}`}>
+                        <button type="button" onClick={() => void addFor(l.id)} className="inline-flex shrink-0 items-center gap-0.5 rounded-full border border-primary/40 bg-primary/5 px-2 py-0.5 text-[0.6875rem] font-bold text-primary hover:bg-primary/15" aria-label={`إضافة مهمة لدرس ${l.title}`}>
                           <Plus className="h-3 w-3" /> مهمة
                         </button>
                       </div>
@@ -138,9 +138,17 @@ export function PracticalCourseManager({ courseId, root }: { courseId: string; r
           {sel ? (
             <AssignmentEditor key={sel.id} a={sel} onSaved={reload} lessons={structure.sections.flatMap((s) => s.lessons)} />
           ) : (
-            <div className="flex h-64 flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-border text-center text-sm text-muted-foreground">
-              <Sparkles className="h-6 w-6 text-primary/60" />
-              اختر مهمة من القائمة أو أضف مهمة جديدة لأحد الدروس.
+            <div className="rounded-2xl border border-dashed border-border bg-card p-6 text-sm">
+              <p className="flex items-center gap-2 font-bold text-heading">
+                <Sparkles className="h-5 w-5 text-primary" /> إضافة مهمة عملية لدرس
+              </p>
+              <ol className="mt-3 list-decimal space-y-1.5 ps-5 text-xs text-muted-foreground">
+                <li>اضغط زر «+ مهمة» بجانب الدرس في القائمة.</li>
+                <li>اكتب عنوان المهمة وتعليماتها للطالب، وارفع ملف التاسك إن وُجد.</li>
+                <li>ارفع الإجابة النموذجية (خاصة، لا تظهر للطالب) وحدد معايير التقييم بمجموع 100.</li>
+                <li>اضغط «نشر المهمة» لتظهر للطلاب المسجّلين في الدرس.</li>
+              </ol>
+              {items.length ? <p className="mt-3 text-xs text-muted-foreground">أو اختر مهمة موجودة من القائمة لتعديلها.</p> : null}
             </div>
           )}
         </section>
