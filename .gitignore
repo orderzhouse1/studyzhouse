@@ -64,3 +64,6 @@ apps/api/private/course-assets/
 .local-private
 apps/api/.test-private-*
 private/
+
+# Local acceptance evidence (screenshots, reviews) — never commit
+evidence/

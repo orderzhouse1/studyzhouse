@@ -333,8 +333,10 @@ const CSV_HEADER = ["timestamp_utc", "type", "source", "course_id", "lesson_id",
 
 export function timelineToCsv(items: TimelineItem[], meta: { generatedAt: Date; studentId: string; epoch: Date | null }): string {
   const esc = (v: unknown) => {
-    const s = v == null ? "" : typeof v === "string" ? v : JSON.stringify(v);
-    return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    const raw = v == null ? "" : typeof v === "string" ? v : JSON.stringify(v);
+    // Neutralize spreadsheet formulas (CSV injection): a leading = + - @ tab or CR is made literal.
+    const s = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+    return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
   const lines = [
     `# StudyzHouse learning activity report; student=${meta.studentId}; generated_utc=${meta.generatedAt.toISOString()}`,
