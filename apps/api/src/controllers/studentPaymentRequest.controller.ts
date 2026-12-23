@@ -9,7 +9,11 @@ import {
 } from "@prisma/client";
 
 import { AppError } from "../lib/AppError.js";
-import { decimalToString } from "../lib/courseMapper.js";
+import {
+  coursePricingSelect,
+  getAmountDue,
+  getCoursePricing,
+} from "../lib/coursePricing.js";
 import { loadPlatformSettings } from "../lib/platformSettings.js";
 import { savePaymentProofBase64 } from "../lib/paymentProofStorage.js";
 import { prisma } from "../lib/prisma.js";
@@ -59,7 +63,9 @@ export async function createPaymentRequestStudent(
     );
   }
 
-  if (course.price === null) {
+  const pricing = getCoursePricing(course);
+  const amountDue = getAmountDue(course);
+  if (amountDue === null) {
     throw new AppError(
       "INVALID_COURSE_PRICE",
       "سعر الكورس غير محدّد.",
@@ -100,7 +106,21 @@ export async function createPaymentRequestStudent(
     );
   }
 
-  const amountDec = new Prisma.Decimal(body.paidAmount);
+  // The server owns the price. The submitted amount is only an acknowledgement of
+  // what the student was shown, so a stale or edited price is refused, not stored.
+  if (!amountDue.equals(new Prisma.Decimal(body.paidAmount))) {
+    throw new AppError(
+      "PRICE_CHANGED",
+      `المبلغ المرسل لا يطابق سعر الكورس الحالي (${pricing.finalPriceAmount} ${course.currency}). حدّث الصفحة وتأكد من المبلغ قبل الإرسال، وإن كنت قد حوّلت مبلغًا مختلفًا فتواصل مع الدعم.`,
+      409,
+      {
+        amountDue: pricing.finalPriceAmount,
+        originalPriceAmount: pricing.originalPriceAmount,
+        discountPercent: pricing.discountPercent,
+        currency: course.currency,
+      },
+    );
+  }
 
   let proofImageUrl: string | null = null;
   if (body.proofImageBase64) {
@@ -148,7 +168,9 @@ export async function createPaymentRequestStudent(
     data: {
       studentId,
       courseId: course.id,
-      amount: amountDec,
+      amount: amountDue,
+      listPrice: pricing.originalPriceAmount,
+      discountPercent: pricing.discountPercent,
       currency: course.currency,
       method: PaymentMethod.CLIQ,
       status: PaymentRequestStatus.PENDING,
@@ -167,8 +189,7 @@ export async function createPaymentRequestStudent(
           id: true,
           title: true,
           slug: true,
-          pricingType: true,
-          price: true,
+          ...coursePricingSelect,
           currency: true,
         },
       },
@@ -188,7 +209,9 @@ export async function createPaymentRequestStudent(
         title: row.course.title,
         slug: row.course.slug,
         pricingType: row.course.pricingType,
-        coursePrice: decimalToString(row.course.price),
+        coursePrice: pricing.finalPriceAmount,
+        originalPriceAmount: pricing.originalPriceAmount,
+        discountPercent: pricing.discountPercent,
         currency: row.course.currency,
       },
       createdAt: row.createdAt.toISOString(),

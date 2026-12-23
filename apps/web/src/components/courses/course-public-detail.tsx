@@ -12,6 +12,10 @@ import {
 import Link from "next/link";
 
 import { OwnerRefCapture } from "@/components/courses/owner-ref-capture";
+import {
+  DiscountedPrice,
+  isDiscounted,
+} from "@/components/courses/course-price";
 import { CourseRatingSummary } from "@/components/courses/course-rating-summary";
 import { CourseReviewsSection } from "@/components/courses/course-reviews-section";
 import { CourseStudentActions } from "@/components/courses/course-student-actions";
@@ -34,6 +38,9 @@ export type PublicCourseDetail = {
   thumbnailUrl: string | null;
   pricingType: "FREE" | "PAID";
   priceAmount: string | null;
+  originalPriceAmount?: string | null;
+  hasDiscount?: boolean;
+  discountPercent?: number | null;
   currency: string;
   level: string;
   estimatedDurationMinutes: number | null;
@@ -260,10 +267,14 @@ export function CoursePublicDetail({
               </p>
             ) : null}
 
+            <DiscountedPrice course={course} size="lg" className="mt-5 gap-x-3" />
+
             <div className="mt-5 flex flex-wrap items-center gap-2">
-              <Badge variant={course.pricingType === "FREE" ? "free" : "paid"}>
-                {price}
-              </Badge>
+              {isDiscounted(course) ? null : (
+                <Badge variant={course.pricingType === "FREE" ? "free" : "paid"}>
+                  {price}
+                </Badge>
+              )}
               <Badge variant="secondary">{levelLabel(course.level)}</Badge>
               {course.lessonCount > 0 ? (
                 <Badge variant="outline">{course.lessonCount} درس</Badge>
@@ -313,7 +324,11 @@ export function CoursePublicDetail({
               </InfoBarCell>
 
               <InfoBarCell title="نوع الوصول">
-                <span className="font-semibold text-heading">{price}</span>
+                {isDiscounted(course) ? (
+                  <DiscountedPrice course={course} />
+                ) : (
+                  <span className="font-semibold text-heading">{price}</span>
+                )}
                 <span className="mt-0.5 block">
                   {course.pricingType === "FREE"
                     ? "متاح للتسجيل المباشر بعد إنشاء حساب."

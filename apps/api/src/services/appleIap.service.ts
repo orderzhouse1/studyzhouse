@@ -222,6 +222,7 @@ async function snapshotAppleOwnerSale(params: {
       courseId: params.courseId,
       paymentChannel: "APPLE_IAP",
       appleIapPurchaseId: purchase.id,
+      // Apple charges the App Store price; course discounts do not apply there.
       revenueAmount: course.price,
       currency: course.currency,
       earningsBasis: "ESTIMATED_LIST_PRICE",

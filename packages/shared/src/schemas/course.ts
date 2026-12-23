@@ -46,6 +46,20 @@ export const courseIdParamsSchema = z.object({
   id: z.string().cuid(),
 });
 
+/** Percent off, exclusive of 0 and 100, with at most two decimals. */
+export const courseDiscountPercentSchema = z.coerce
+  .number({ invalid_type_error: "نسبة الخصم غير صالحة." })
+  .gt(0, "نسبة الخصم يجب أن تكون أكبر من 0%.")
+  .lt(100, "نسبة الخصم يجب أن تكون أقل من 100%.")
+  .refine((n) => /^\d+(\.\d{1,2})?$/.test(String(n)), {
+    message: "نسبة الخصم تقبل منزلتين عشريتين كحد أقصى.",
+  });
+
+/** `null` is checked first: z.coerce would otherwise turn it into 0. */
+const discountPercentInputSchema = z
+  .union([z.null(), courseDiscountPercentSchema])
+  .optional();
+
 export const courseCreateBodySchema = z
   .object({
     title: z.string().trim().min(3, "العنوان قصير جدًا."),
@@ -63,6 +77,8 @@ export const courseCreateBodySchema = z
     ),
     pricingType: pricingTypeSchema,
     priceAmount: z.coerce.number().positive().optional(),
+    discountEnabled: z.boolean().optional(),
+    discountPercent: discountPercentInputSchema,
     currency: z.string().trim().length(3).default("JOD"),
     level: courseLevelSchema.default("ALL_LEVELS"),
     estimatedDurationMinutes: z.coerce.number().int().min(0).max(100000).optional(),
@@ -100,6 +116,8 @@ export const courseUpdateBodySchema = z.object({
   ),
   pricingType: pricingTypeSchema.optional(),
   priceAmount: z.coerce.number().positive().nullable().optional(),
+  discountEnabled: z.boolean().optional(),
+  discountPercent: discountPercentInputSchema,
   currency: z.string().trim().length(3).optional(),
   level: courseLevelSchema.optional(),
   estimatedDurationMinutes: z

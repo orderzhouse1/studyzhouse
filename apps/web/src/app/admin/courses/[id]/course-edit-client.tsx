@@ -24,6 +24,8 @@ type AdminCoursePayload = {
   thumbnailUrl: string | null;
   pricingType: "FREE" | "PAID";
   priceAmount: string | null;
+  discountEnabled: boolean;
+  discountPercent: number | null;
   currency: string;
   level:
     | "BEGINNER"

@@ -2,6 +2,7 @@ import { ArrowLeft, BookOpen } from "lucide-react";
 import Link from "next/link";
 
 import type { CourseCardCourse } from "@/components/courses/course-card";
+import { DiscountedPrice } from "@/components/courses/course-price";
 import { cn } from "@/lib/utils";
 
 const CARD_THEMES = [
@@ -45,6 +46,7 @@ function FeaturedCarouselCard({
         <p className="mt-auto text-xs font-medium opacity-75">
           {lessonLabel(course.lessonCount)}
         </p>
+        <DiscountedPrice course={course} size="xs" tone="inherit" className="mt-1" />
         <div
           className={cn(
             "mt-2 h-1.5 overflow-hidden rounded-full",

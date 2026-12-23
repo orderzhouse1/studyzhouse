@@ -103,7 +103,10 @@ export async function listPaymentRequestsAdmin(
           slug: r.course.slug,
         },
         paidAmount: r.amount.toString(),
-        coursePrice: decimalToString(r.course.price),
+        // List price when the request was made, not today's.
+        coursePrice: decimalToString(r.listPrice ?? r.course.price),
+        discountPercent:
+          r.discountPercent === null ? null : Number(r.discountPercent),
         currency: r.currency,
         paymentReference: r.transactionReference,
         status: r.status,
@@ -204,7 +207,9 @@ export async function getPaymentRequestAdmin(
         title: row.course.title,
         slug: row.course.slug,
         pricingType: row.course.pricingType,
-        coursePrice: decimalToString(row.course.price),
+        coursePrice: decimalToString(row.listPrice ?? row.course.price),
+        discountPercent:
+          row.discountPercent === null ? null : Number(row.discountPercent),
         currency: row.course.currency,
         status: row.course.status,
       },

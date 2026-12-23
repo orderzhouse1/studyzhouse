@@ -25,6 +25,11 @@ import {
   mapCourseAdmin,
   mapCoursePublic,
 } from "../lib/courseMapper.js";
+import {
+  coursePricingSelect,
+  getCoursePricing,
+  resolveNextDiscount,
+} from "../lib/coursePricing.js";
 import { prismaSkipTake } from "../lib/pagination.js";
 import { prisma } from "../lib/prisma.js";
 import { slugFromTitle } from "../lib/slug.js";
@@ -109,6 +114,34 @@ function priceFromBody(
   return new Prisma.Decimal(String(priceAmount));
 }
 
+/**
+ * One page of course ids ordered by what the student pays. The amount due is
+ * derived, so the database cannot sort on it; the catalog is small enough to rank
+ * here. Courses without a price keep their previous place: last when ascending,
+ * first when descending.
+ */
+async function courseIdsByAmountDue(
+  where: Prisma.CourseWhereInput,
+  direction: "price_asc" | "price_desc",
+  skip: number,
+  take: number,
+): Promise<string[]> {
+  const rows = await prisma.course.findMany({
+    where,
+    select: { id: true, ...coursePricingSelect },
+    orderBy: [{ publishedAt: "desc" }, { id: "asc" }],
+  });
+  const sign = direction === "price_asc" ? 1 : -1;
+  return rows
+    .map((row) => ({
+      id: row.id,
+      due: Number(getCoursePricing(row).finalPriceAmount ?? Infinity),
+    }))
+    .sort((a, b) => (a.due === b.due ? 0 : a.due < b.due ? -sign : sign))
+    .slice(skip, skip + take)
+    .map((row) => row.id);
+}
+
 export async function listCoursesPublic(
   req: Request,
   res: Response,
@@ -183,10 +216,6 @@ export async function listCoursesPublic(
 
   const orderBy: Prisma.CourseOrderByWithRelationInput[] = (() => {
     switch (query.sort) {
-      case "price_asc":
-        return [{ price: "asc" }, { publishedAt: "desc" }];
-      case "price_desc":
-        return [{ price: "desc" }, { publishedAt: "desc" }];
       case "title_asc":
         return [{ title: "asc" }];
       case "newest":
@@ -195,10 +224,15 @@ export async function listCoursesPublic(
     }
   })();
 
+  const pageIds =
+    query.sort === "price_asc" || query.sort === "price_desc"
+      ? await courseIdsByAmountDue(where, query.sort, skip, take)
+      : null;
+
   const [total, rows] = await prisma.$transaction([
     prisma.course.count({ where }),
     prisma.course.findMany({
-      where,
+      where: pageIds ? { id: { in: pageIds } } : where,
       include: {
         category: true,
         _count: {
@@ -208,10 +242,12 @@ export async function listCoursesPublic(
         },
       },
       orderBy,
-      skip,
-      take,
+      ...(pageIds ? {} : { skip, take }),
     }),
   ]);
+  if (pageIds) {
+    rows.sort((a, b) => pageIds.indexOf(a.id) - pageIds.indexOf(b.id));
+  }
 
   const ratingMap = await getCourseRatingSummaries(rows.map((r) => r.id));
 
@@ -381,6 +417,7 @@ export async function createCourseAdmin(req: Request, res: Response): Promise<vo
       : null;
 
   const price = priceFromBody(body.pricingType, body.priceAmount);
+  const discount = resolveNextDiscount(null, body, price);
 
   const created = await prisma.course.create({
     data: {
@@ -391,6 +428,7 @@ export async function createCourseAdmin(req: Request, res: Response): Promise<vo
       coverImageUrl: thumb,
       pricingType: body.pricingType,
       price,
+      ...discount,
       currency: body.currency ?? "JOD",
       level: body.level,
       estimatedDurationMinutes: body.estimatedDurationMinutes ?? null,
@@ -410,7 +448,12 @@ export async function createCourseAdmin(req: Request, res: Response): Promise<vo
     action: "COURSE_CREATE",
     entityType: "Course",
     entityId: created.id,
-    metadata: { slug: created.slug },
+    metadata: {
+      slug: created.slug,
+      ...(created.discountEnabled
+        ? { discountPercent: String(created.discountPercent) }
+        : {}),
+    },
     req,
   });
 
@@ -451,6 +494,16 @@ export async function getCourseAdmin(req: Request, res: Response): Promise<void>
     success: true,
     data: { course: mapCourseAdmin({ ...course, lessonCount }) },
   });
+}
+
+function pricingAuditSnapshot(course: Course) {
+  return {
+    pricingType: course.pricingType,
+    price: course.price?.toString() ?? null,
+    discountEnabled: course.discountEnabled,
+    discountPercent: course.discountPercent?.toString() ?? null,
+    amountDue: getCoursePricing(course).finalPriceAmount,
+  };
 }
 
 export async function updateCourseAdmin(req: Request, res: Response): Promise<void> {
@@ -501,6 +554,8 @@ export async function updateCourseAdmin(req: Request, res: Response): Promise<vo
     );
   }
 
+  const nextDiscount = resolveNextDiscount(existing, body, nextPrice);
+
   const nextStatus = body.status ?? existing.status;
 
   const becomingPublished =
@@ -540,6 +595,7 @@ export async function updateCourseAdmin(req: Request, res: Response): Promise<vo
       coverImageUrl: thumb,
       pricingType: body.pricingType ?? undefined,
       price: nextPrice,
+      ...nextDiscount,
       currency: body.currency ?? undefined,
       level: body.level ?? undefined,
       estimatedDurationMinutes:
@@ -558,12 +614,19 @@ export async function updateCourseAdmin(req: Request, res: Response): Promise<vo
     include: { category: true },
   });
 
+  const pricingBefore = pricingAuditSnapshot(existing);
+  const pricingAfter = pricingAuditSnapshot(updated);
+  const pricingChanged =
+    JSON.stringify(pricingBefore) !== JSON.stringify(pricingAfter);
+
   await writeAuditLog({
     actorId: auth.userId,
     action: "COURSE_UPDATE",
     entityType: "Course",
     entityId: updated.id,
-    metadata: {},
+    metadata: pricingChanged
+      ? { pricing: { before: pricingBefore, after: pricingAfter } }
+      : {},
     req,
   });
 

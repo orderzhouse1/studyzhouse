@@ -14,7 +14,7 @@ import {
 } from "@studyhouse/shared";
 
 import { AppError } from "../lib/AppError.js";
-import { decimalToString } from "../lib/courseMapper.js";
+import { getCoursePricing } from "../lib/coursePricing.js";
 import { prisma } from "../lib/prisma.js";
 import { getCourseRatingSummaries } from "./courseReview.service.js";
 
@@ -75,13 +75,17 @@ function mapCourse(
   course: CourseRow,
   rating: { averageRating: number | null; reviewCount: number },
 ): StudentRecommendationItem["course"] {
+  const pricing = getCoursePricing(course);
   return {
     id: course.id,
     title: course.title,
     slug: course.slug,
     thumbnailUrl: normalizeCourseThumbnailUrl(course.coverImageUrl),
     pricingType: course.pricingType,
-    priceAmount: decimalToString(course.price),
+    priceAmount: pricing.finalPriceAmount,
+    originalPriceAmount: pricing.originalPriceAmount,
+    hasDiscount: pricing.hasDiscount,
+    discountPercent: pricing.discountPercent,
     currency: course.currency,
     level: course.level,
     estimatedDurationMinutes: course.estimatedDurationMinutes ?? null,

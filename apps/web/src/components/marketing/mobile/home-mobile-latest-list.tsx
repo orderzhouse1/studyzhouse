@@ -2,6 +2,10 @@ import { BookOpen, ChevronLeft } from "lucide-react";
 import Link from "next/link";
 
 import type { CourseCardCourse } from "@/components/courses/course-card";
+import {
+  DiscountedPrice,
+  isDiscounted,
+} from "@/components/courses/course-price";
 import { HomeMobileSectionTitle } from "@/components/marketing/mobile/home-mobile-section-title";
 
 function LatestCourseRow({ course }: { course: CourseCardCourse }) {
@@ -35,9 +39,13 @@ function LatestCourseRow({ course }: { course: CourseCardCourse }) {
         <h3 className="line-clamp-2 text-sm font-bold leading-snug text-heading">
           {course.title}
         </h3>
-        <p className="mt-0.5 text-xs text-muted-foreground">
-          {course.pricingType === "FREE" ? "مجاني" : "كورس مدفوع"}
-        </p>
+        {isDiscounted(course) ? (
+          <DiscountedPrice course={course} size="xs" className="mt-1" />
+        ) : (
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            {course.pricingType === "FREE" ? "مجاني" : "كورس مدفوع"}
+          </p>
+        )}
       </div>
 
       <ChevronLeft

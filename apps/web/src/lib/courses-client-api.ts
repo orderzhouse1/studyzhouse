@@ -27,6 +27,17 @@ async function parseJson(res: Response): Promise<unknown> {
   }
 }
 
+/**
+ * Refreshes cached public pages after a course edit. Best effort: they expire on
+ * their own within minutes, and checkout always reads the live price.
+ */
+export async function refreshPublicCoursePages(): Promise<void> {
+  await fetch("/admin/revalidate-courses", {
+    method: "POST",
+    credentials: "include",
+  }).catch(() => undefined);
+}
+
 export async function adminFetchJson<T>(
   path: string,
   init?: RequestInit,

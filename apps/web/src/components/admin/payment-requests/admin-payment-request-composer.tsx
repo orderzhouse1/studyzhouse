@@ -36,6 +36,7 @@ type DetailData = {
     slug: string;
     pricingType: string;
     coursePrice: string | null;
+    discountPercent: number | null;
     currency: string;
     status: string;
   };
@@ -284,6 +285,9 @@ export function AdminPaymentRequestComposer({
                   <p className="text-muted-foreground">
                     سعر المنصة: {data.course.coursePrice ?? "—"}{" "}
                     {data.course.currency}
+                    {data.course.discountPercent
+                      ? ` · خصم ${data.course.discountPercent}%`
+                      : ""}
                   </p>
                 </div>
                 <div>

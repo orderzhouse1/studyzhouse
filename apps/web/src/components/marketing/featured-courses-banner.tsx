@@ -2,6 +2,7 @@ import { BookOpen } from "lucide-react";
 import Link from "next/link";
 
 import type { CourseCardCourse } from "@/components/courses/course-card";
+import { DiscountedPrice } from "@/components/courses/course-price";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { APP_NAME_AR, normalizeCourseThumbnailUrl } from "@studyhouse/shared";
@@ -56,6 +57,7 @@ function FeaturedStripCard({
         <p className="mt-auto text-[0.625rem] font-medium text-muted-foreground sm:text-[0.6875rem]">
           {courseTypeLabel(course)}
         </p>
+        <DiscountedPrice course={course} size="xs" />
       </div>
     </Link>
   );

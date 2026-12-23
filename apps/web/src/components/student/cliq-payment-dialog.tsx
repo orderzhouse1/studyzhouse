@@ -4,6 +4,10 @@ import { Copy, Loader2, Upload, Wallet, X } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 
+import {
+  DiscountedPrice,
+  isDiscounted,
+} from "@/components/courses/course-price";
 import type { PublicCourseDetail } from "@/components/courses/course-public-detail";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -57,6 +61,26 @@ export function CliqPaymentDialog({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  /** Live price; the page behind this dialog may have been cached. */
+  const [quote, setQuote] = useState<PublicCourseDetail | null>(null);
+  const [quoteLoading, setQuoteLoading] = useState(false);
+  const priced = quote ?? course;
+
+  const loadQuote = useCallback(async (): Promise<void> => {
+    setQuoteLoading(true);
+    try {
+      const json = await studentFetchJson<{
+        success: true;
+        data: { course: PublicCourseDetail };
+      }>(`/courses/${encodeURIComponent(course.slug)}`, { cache: "no-store" });
+      setQuote(json.data.course);
+    } catch {
+      // Keep the page price: the server refuses the request if it is outdated.
+      setQuote(null);
+    } finally {
+      setQuoteLoading(false);
+    }
+  }, [course.slug]);
 
   const loadInfo = useCallback(async (): Promise<void> => {
     setInfoLoading(true);
@@ -75,6 +99,7 @@ export function CliqPaymentDialog({
   useEffect(() => {
     if (open) {
       void loadInfo();
+      void loadQuote();
       setError(null);
     } else {
       setPaymentReference("");
@@ -83,7 +108,7 @@ export function CliqPaymentDialog({
       setProofPreview(null);
       setCopied(false);
     }
-  }, [open, loadInfo]);
+  }, [open, loadInfo, loadQuote]);
 
   function pickFile(file: File | null): void {
     if (!file) return;
@@ -139,7 +164,7 @@ export function CliqPaymentDialog({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           courseId: course.id,
-          paidAmount: course.priceAmount ?? "0",
+          paidAmount: priced.priceAmount ?? "0",
           paymentReference: ref.length >= 4 ? ref : undefined,
           note: note.length > 0 ? note : undefined,
           proofImageBase64,
@@ -153,6 +178,10 @@ export function CliqPaymentDialog({
       onSubmitted();
       onOpenChange(false);
     } catch (err) {
+      if (err instanceof StudentApiError && err.code === "PRICE_CHANGED") {
+        invalidateStudentDataCache();
+        void loadQuote();
+      }
       setError(
         err instanceof StudentApiError
           ? err.message
@@ -194,12 +223,13 @@ export function CliqPaymentDialog({
                 </h2>
                 <p className="mt-0.5 text-sm text-muted-foreground line-clamp-2">
                   {course.title}
-                  {course.priceAmount ? (
+                  {priced.priceAmount && !isDiscounted(priced) ? (
                     <span dir="ltr" className="ms-2 font-semibold text-primary">
-                      {course.priceAmount} {course.currency}
+                      {priced.priceAmount} {priced.currency}
                     </span>
                   ) : null}
                 </p>
+                <DiscountedPrice course={priced} className="mt-1.5" />
               </div>
             </div>
             <Button
@@ -361,7 +391,7 @@ export function CliqPaymentDialog({
 
           <Button
             type="submit"
-            disabled={submitting}
+            disabled={submitting || quoteLoading}
             className="h-9 w-full rounded-lg text-sm shadow-brand"
           >
             {submitting ? (

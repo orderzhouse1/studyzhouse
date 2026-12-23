@@ -1,6 +1,8 @@
 import type { Category, Course } from "@prisma/client";
 import { normalizeCourseThumbnailUrl } from "@studyhouse/shared";
 
+import { getCoursePricing } from "./coursePricing.js";
+
 type CourseWithCategory = Course & {
   category: Category | null;
 };
@@ -13,7 +15,17 @@ export type PublicCourseDto = {
   description: string;
   thumbnailUrl: string | null;
   pricingType: Course["pricingType"];
+  /**
+   * Amount due after any active discount. Mobile apps already in the stores show
+   * and submit this field, so it must stay the price the student pays.
+   */
   priceAmount: string | null;
+  originalPriceAmount: string | null;
+  finalPriceAmount: string | null;
+  hasDiscount: boolean;
+  /** Active discount only. */
+  discountPercent: number | null;
+  discountAmount: string | null;
   currency: string;
   level: Course["level"];
   estimatedDurationMinutes: number | null;
@@ -26,7 +38,9 @@ export type PublicCourseDto = {
   iosPurchasable: boolean;
 };
 
+/** In admin DTOs `priceAmount` is the editable list price, not the amount due. */
 export type AdminCourseDto = PublicCourseDto & {
+  discountEnabled: boolean;
   status: Course["status"];
   createdAt: string;
   updatedAt: string;
@@ -42,6 +56,7 @@ export function mapCoursePublic(
   course: CourseWithCategory & { lessonCount?: number },
   rating?: { averageRating: number | null; reviewCount: number },
 ): PublicCourseDto {
+  const pricing = getCoursePricing(course);
   return {
     id: course.id,
     title: course.title,
@@ -50,7 +65,8 @@ export function mapCoursePublic(
     description: course.description,
     thumbnailUrl: normalizeCourseThumbnailUrl(course.coverImageUrl),
     pricingType: course.pricingType,
-    priceAmount: decimalToString(course.price),
+    priceAmount: pricing.finalPriceAmount,
+    ...pricing,
     currency: course.currency,
     level: course.level,
     estimatedDurationMinutes: course.estimatedDurationMinutes ?? null,
@@ -75,6 +91,11 @@ export function mapCourseAdmin(
 ): AdminCourseDto {
   return {
     ...mapCoursePublic(course),
+    priceAmount: decimalToString(course.price),
+    discountEnabled: course.discountEnabled,
+    /** Stored percent, kept while the discount is switched off. */
+    discountPercent:
+      course.discountPercent === null ? null : Number(course.discountPercent),
     status: course.status,
     createdAt: course.createdAt.toISOString(),
     updatedAt: course.updatedAt.toISOString(),

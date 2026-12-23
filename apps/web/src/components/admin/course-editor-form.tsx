@@ -8,6 +8,10 @@ import { useEffect, useMemo, useState } from "react";
 import type { Resolver } from "react-hook-form";
 import { useForm } from "react-hook-form";
 
+import {
+  CourseDiscountFields,
+  discountInputError,
+} from "@/components/admin/courses/course-discount-fields";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -19,7 +23,10 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { adminFetchJson } from "@/lib/courses-client-api";
+import {
+  adminFetchJson,
+  refreshPublicCoursePages,
+} from "@/lib/courses-client-api";
 import {
   courseCreateBodySchema,
   courseUpdateBodySchema,
@@ -54,6 +61,8 @@ type AdminCoursePayload = {
   thumbnailUrl: string | null;
   pricingType: "FREE" | "PAID";
   priceAmount: string | null;
+  discountEnabled: boolean;
+  discountPercent: number | null;
   currency: string;
   level: CourseCreateBody["level"];
   estimatedDurationMinutes: number | null;
@@ -75,6 +84,10 @@ export function CourseEditorForm({
   const [loadingCats, setLoadingCats] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [discount, setDiscount] = useState(() => ({
+    discountEnabled: initial?.discountEnabled ?? false,
+    discountPercent: initial?.discountPercent?.toString() ?? "",
+  }));
 
   const schema = useMemo(
     () => (mode === "create" ? courseCreateBodySchema : courseUpdateBodySchema),
@@ -137,6 +150,11 @@ export function CourseEditorForm({
   }, [form, mode, valuesFromInitial]);
 
   const pricingType = form.watch("pricingType") as CourseCreateBody["pricingType"];
+  const watchedPrice = form.watch("priceAmount");
+  const priceText =
+    watchedPrice === undefined || Number.isNaN(watchedPrice)
+      ? ""
+      : String(watchedPrice);
 
   useEffect(() => {
     let cancelled = false;
@@ -168,6 +186,26 @@ export function CourseEditorForm({
   async function onSubmit(
     values: CourseCreateBody | CourseUpdateBody,
   ): Promise<void> {
+    const isPaid = values.pricingType === "PAID";
+    const discountError = isPaid
+      ? discountInputError(
+          discount.discountEnabled,
+          discount.discountPercent,
+          priceText,
+        )
+      : null;
+    if (discountError) {
+      setError(discountError);
+      return;
+    }
+    const discountPayload = isPaid
+      ? {
+          discountEnabled: discount.discountEnabled,
+          discountPercent: discount.discountPercent.trim()
+            ? Number(discount.discountPercent)
+            : null,
+        }
+      : {};
     setSaving(true);
     setError(null);
     try {
@@ -179,6 +217,7 @@ export function CourseEditorForm({
           categoryId: body.categoryId ?? null,
           priceAmount:
             body.pricingType === "PAID" ? body.priceAmount : undefined,
+          ...discountPayload,
         };
 
         const json = await adminFetchJson<{
@@ -190,6 +229,7 @@ export function CourseEditorForm({
           body: JSON.stringify(payload),
         });
 
+        await refreshPublicCoursePages();
         router.replace(`/admin/courses/${json.data.course.id}`);
         router.refresh();
         return;
@@ -211,6 +251,7 @@ export function CourseEditorForm({
         categoryId: body.categoryId ?? null,
         priceAmount:
           body.pricingType === "PAID" ? body.priceAmount ?? undefined : null,
+        ...discountPayload,
       };
 
       await adminFetchJson(`/admin/courses/${courseId}`, {
@@ -219,6 +260,7 @@ export function CourseEditorForm({
         body: JSON.stringify(payload),
       });
 
+      await refreshPublicCoursePages();
       router.refresh();
     } catch (e) {
       setError(e instanceof Error ? e.message : "تعذّر الحفظ.");
@@ -400,6 +442,18 @@ export function CourseEditorForm({
                 </div>
               ) : null}
 
+              {pricingType === "PAID" ? (
+                <CourseDiscountFields
+                  idPrefix="course"
+                  price={priceText}
+                  currency={form.watch("currency") || "JOD"}
+                  enabled={discount.discountEnabled}
+                  percent={discount.discountPercent}
+                  disabled={saving}
+                  onChange={(next) => setDiscount((prev) => ({ ...prev, ...next }))}
+                />
+              ) : null}
+
               <div className="grid gap-4 md:grid-cols-2">
                 <div className="space-y-2">
                   <Label htmlFor="level">المستوى</Label>
@@ -423,7 +477,14 @@ export function CourseEditorForm({
                     dir="ltr"
                     className="rounded-xl text-left"
                     {...form.register("estimatedDurationMinutes", {
-                      valueAsNumber: true,
+                      // An empty field must not become NaN: validation would
+                      // reject it and silently block saving the course.
+                      setValueAs: (v: unknown) =>
+                        v === "" || v == null
+                          ? mode === "edit"
+                            ? null
+                            : undefined
+                          : Number(v),
                     })}
                   />
                 </div>

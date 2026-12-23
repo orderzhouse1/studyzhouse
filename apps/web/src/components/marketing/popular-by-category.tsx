@@ -2,6 +2,7 @@ import { ArrowLeft, BookOpen, Star } from "lucide-react";
 import Link from "next/link";
 
 import type { CourseCardCourse } from "@/components/courses/course-card";
+import { DiscountedPrice } from "@/components/courses/course-price";
 import { PUBLIC_PAGES_REVALIDATE } from "@/lib/public-pages-cache";
 import { fetchPublicApiMaybe } from "@/lib/server-api";
 import { APP_NAME_AR } from "@studyhouse/shared";
@@ -76,6 +77,7 @@ function PopularCourseRow({ course }: { course: CourseCardCourse }) {
             {ratingFromId(course.id)}
           </span>
         </div>
+        <DiscountedPrice course={course} size="xs" className="pt-0.5" />
       </div>
     </Link>
   );

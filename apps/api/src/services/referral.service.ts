@@ -10,6 +10,7 @@ import {
 import { randomBytes } from "node:crypto";
 
 import { AppError } from "../lib/AppError.js";
+import { coursePricingSelect, getAmountDue } from "../lib/coursePricing.js";
 import { prisma } from "../lib/prisma.js";
 import {
   computeCommissionAmount,
@@ -101,13 +102,13 @@ export async function getOrCreateCourseReferralLink(
       id: true,
       title: true,
       slug: true,
-      pricingType: true,
-      price: true,
+      ...coursePricingSelect,
       currency: true,
       status: true,
     },
   });
-  if (!course || course.pricingType !== PricingType.PAID || course.price == null) {
+  const amountDue = course ? getAmountDue(course) : null;
+  if (!course || amountDue === null) {
     throw new AppError(
       "REFERRAL_NOT_ELIGIBLE",
       "لا يمكن إنشاء رابط إحالة لكورس مجاني أو بدون سعر.",
@@ -153,7 +154,7 @@ export async function getOrCreateCourseReferralLink(
     throw new AppError("INTERNAL", "تعذّر إنشاء رابط الإحالة.", 500);
   }
 
-  const expected = computeCommissionAmount(course.price, rateInfo.rate);
+  const expected = computeCommissionAmount(amountDue, rateInfo.rate);
   return {
     linkId: link.id,
     code: link.code,
@@ -162,7 +163,7 @@ export async function getOrCreateCourseReferralLink(
       id: course.id,
       title: course.title,
       slug: course.slug,
-      price: course.price.toString(),
+      price: amountDue.toString(),
       currency: course.currency,
     },
     commissionRate: rateInfo.rate.toFixed(),
@@ -180,8 +181,7 @@ export async function resolveReferralCode(code: string) {
           title: true,
           slug: true,
           status: true,
-          pricingType: true,
-          price: true,
+          ...coursePricingSelect,
           currency: true,
         },
       },
@@ -701,7 +701,7 @@ export async function listStudentEligibleShareCourses(studentId: string) {
           id: true,
           title: true,
           slug: true,
-          price: true,
+          ...coursePricingSelect,
           currency: true,
         },
       },
@@ -713,12 +713,15 @@ export async function listStudentEligibleShareCourses(studentId: string) {
   for (const en of enrollments) {
     const rateInfo = await resolveCourseCommissionRate(en.courseId);
     if (!rateInfo.eligible) continue;
-    const expected = computeCommissionAmount(en.course.price!, rateInfo.rate);
+    // Commission follows what the buyer pays, so quote it on the discounted price.
+    const amountDue = getAmountDue(en.course);
+    if (amountDue === null) continue;
+    const expected = computeCommissionAmount(amountDue, rateInfo.rate);
     out.push({
       courseId: en.course.id,
       title: en.course.title,
       slug: en.course.slug,
-      price: en.course.price!.toString(),
+      price: amountDue.toString(),
       currency: en.course.currency,
       commissionRate: rateInfo.rate.toFixed(),
       expectedCommission: expected.toFixed(),

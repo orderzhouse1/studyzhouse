@@ -3,6 +3,7 @@ import Image from "next/image";
 import Link from "next/link";
 
 import type { CourseCardCourse } from "@/components/courses/course-card";
+import { DiscountedPrice } from "@/components/courses/course-price";
 import type { PopularCategoryColumn } from "@/components/marketing/popular-by-category";
 import { HomeMobileSectionTitle } from "@/components/marketing/mobile/home-mobile-section-title";
 import { cn } from "@/lib/utils";
@@ -78,6 +79,7 @@ function PopularRankRow({
           <span aria-hidden>·</span>
           <span>{lessonLabel(course.lessonCount)}</span>
         </p>
+        <DiscountedPrice course={course} size="xs" className="mt-1" />
       </div>
     </Link>
   );

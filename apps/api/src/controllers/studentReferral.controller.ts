@@ -10,6 +10,7 @@ import {
 } from "@studyhouse/shared";
 
 import { AppError } from "../lib/AppError.js";
+import { getCoursePricing } from "../lib/coursePricing.js";
 import * as referralService from "../services/referral.service.js";
 import { getReferralProgramSettings } from "../services/referralProgram.service.js";
 
@@ -50,7 +51,7 @@ export async function resolveReferralCodePublicHandler(
         title: link.course.title,
         slug: link.course.slug,
         pricingType: link.course.pricingType,
-        price: link.course.price?.toString() ?? null,
+        price: getCoursePricing(link.course).finalPriceAmount,
         currency: link.course.currency,
       },
     },

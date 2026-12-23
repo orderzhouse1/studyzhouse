@@ -4,6 +4,10 @@ import { Bookmark, Loader2 } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 
+import {
+  DiscountedPrice,
+  isDiscounted,
+} from "@/components/courses/course-price";
 import { StudentAccountPageHeader } from "@/components/student/student-account-page-header";
 import { STUDENT_CONTENT_PAD } from "@/components/student/student-dashboard-ui";
 import { Badge } from "@/components/ui/badge";
@@ -128,16 +132,20 @@ export function StudentSavedPanel(): React.ReactElement {
                             {item.course.category.name}
                           </Badge>
                         ) : null}
-                        <Badge
-                          variant={
-                            item.course.pricingType === "FREE"
-                              ? "free"
-                              : "paid"
-                          }
-                          className="text-xs"
-                        >
-                          {formatPrice(item)}
-                        </Badge>
+                        {isDiscounted(item.course) ? (
+                          <DiscountedPrice course={item.course} />
+                        ) : (
+                          <Badge
+                            variant={
+                              item.course.pricingType === "FREE"
+                                ? "free"
+                                : "paid"
+                            }
+                            className="text-xs"
+                          >
+                            {formatPrice(item)}
+                          </Badge>
+                        )}
                         <Badge variant="outline" className="text-xs">
                           {levelLabel(item.course.level)}
                         </Badge>

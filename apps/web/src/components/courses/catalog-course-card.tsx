@@ -2,6 +2,10 @@ import { ArrowLeft, Bookmark, Star } from "lucide-react";
 import Link from "next/link";
 
 import type { CourseCardCourse } from "@/components/courses/course-card";
+import {
+  DiscountedPrice,
+  isDiscounted,
+} from "@/components/courses/course-price";
 import { Button } from "@/components/ui/button";
 import { catalogCtaButtonClassName } from "@/lib/catalog-cta-button";
 import { cn } from "@/lib/utils";
@@ -160,7 +164,18 @@ export function CatalogCourseCard({
           </p>
         </div>
 
-        <div className="mt-auto flex items-center justify-between gap-1.5 pt-0.5">
+        <DiscountedPrice
+          course={course}
+          size={compact ? "xs" : "sm"}
+          className="mt-auto pt-0.5"
+        />
+
+        <div
+          className={cn(
+            "flex items-center justify-between gap-1.5 pt-0.5",
+            !isDiscounted(course) && "mt-auto",
+          )}
+        >
           <Button
             asChild
             className={cn(
@@ -179,14 +194,16 @@ export function CatalogCourseCard({
               />
             </Link>
           </Button>
-          <span
-            className={cn(
-              "font-bold tabular-nums text-primary",
-              compact ? "text-[0.6875rem]" : "text-sm sm:text-base",
-            )}
-          >
-            {formatPrice(course)}
-          </span>
+          {isDiscounted(course) ? null : (
+            <span
+              className={cn(
+                "font-bold tabular-nums text-primary",
+                compact ? "text-[0.6875rem]" : "text-sm sm:text-base",
+              )}
+            >
+              {formatPrice(course)}
+            </span>
+          )}
         </div>
       </div>
     </article>

@@ -6,7 +6,10 @@ import {
 
 import { AppError } from "../lib/AppError.js";
 import { prisma } from "../lib/prisma.js";
-import { decimalToString } from "../lib/courseMapper.js";
+import {
+  getCoursePricing,
+  type CoursePricingFields,
+} from "../lib/coursePricing.js";
 import {
   normalizeCourseThumbnailUrl,
   type StudentSavedCourseItem,
@@ -20,13 +23,11 @@ function mapSavedRow(row: {
   id: string;
   courseId: string;
   createdAt: Date;
-  course: {
+  course: CoursePricingFields & {
     id: string;
     title: string;
     slug: string;
     coverImageUrl: string | null;
-    pricingType: "FREE" | "PAID";
-    price: import("@prisma/client").Prisma.Decimal | null;
     currency: string;
     level: CourseLevel;
     appleProductId: string | null;
@@ -37,6 +38,7 @@ function mapSavedRow(row: {
 }): StudentSavedCourseItem {
   const active =
     row.enrollment?.status === EnrollmentStatus.ACTIVE;
+  const pricing = getCoursePricing(row.course);
   return {
     id: row.id,
     courseId: row.courseId,
@@ -47,7 +49,10 @@ function mapSavedRow(row: {
       slug: row.course.slug,
       thumbnailUrl: normalizeCourseThumbnailUrl(row.course.coverImageUrl),
       pricingType: row.course.pricingType,
-      priceAmount: decimalToString(row.course.price),
+      priceAmount: pricing.finalPriceAmount,
+      originalPriceAmount: pricing.originalPriceAmount,
+      hasDiscount: pricing.hasDiscount,
+      discountPercent: pricing.discountPercent,
       currency: row.course.currency,
       level: row.course.level,
       category: row.course.category,

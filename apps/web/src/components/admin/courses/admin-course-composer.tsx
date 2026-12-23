@@ -9,12 +9,20 @@ import {
   AdminLessonsPopup,
   type DraftLesson,
 } from "@/components/admin/courses/admin-lessons-popup";
+import {
+  CourseDiscountFields,
+  discountInputError,
+} from "@/components/admin/courses/course-discount-fields";
 import { CourseThumbnailDropzone } from "@/components/admin/courses/course-thumbnail-dropzone";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { AdminApiError, adminFetchJson } from "@/lib/courses-client-api";
+import {
+  AdminApiError,
+  adminFetchJson,
+  refreshPublicCoursePages,
+} from "@/lib/courses-client-api";
 import { cn } from "@/lib/utils";
 import {
   courseCreateBodySchema,
@@ -43,6 +51,8 @@ type CourseFormState = {
   categoryId: string;
   pricingType: "FREE" | "PAID";
   priceAmount: string;
+  discountEnabled: boolean;
+  discountPercent: string;
   currency: string;
   level: CourseCreateBody["level"];
   estimatedDurationMinutes: string;
@@ -56,6 +66,8 @@ const EMPTY_FORM: CourseFormState = {
   categoryId: "",
   pricingType: "FREE",
   priceAmount: "",
+  discountEnabled: false,
+  discountPercent: "",
   currency: "JOD",
   level: "ALL_LEVELS",
   estimatedDurationMinutes: "",
@@ -119,6 +131,14 @@ function formToCreateBody(form: CourseFormState): CourseCreateBody {
       form.pricingType === "PAID" && form.priceAmount
         ? Number(form.priceAmount)
         : undefined,
+    ...(form.pricingType === "PAID"
+      ? {
+          discountEnabled: form.discountEnabled,
+          discountPercent: form.discountPercent.trim()
+            ? Number(form.discountPercent)
+            : null,
+        }
+      : {}),
     currency: form.currency.trim() || "JOD",
     level: form.level,
     estimatedDurationMinutes: form.estimatedDurationMinutes
@@ -146,6 +166,8 @@ type AdminCourseDto = {
   thumbnailUrl: string | null;
   pricingType: "FREE" | "PAID";
   priceAmount: string | null;
+  discountEnabled: boolean;
+  discountPercent: number | null;
   currency: string;
   level: CourseCreateBody["level"];
   estimatedDurationMinutes: number | null;
@@ -178,6 +200,8 @@ function courseToForm(course: AdminCourseDto): CourseFormState {
     categoryId: course.category?.id ?? "",
     pricingType: course.pricingType,
     priceAmount: course.priceAmount ?? "",
+    discountEnabled: course.discountEnabled,
+    discountPercent: course.discountPercent?.toString() ?? "",
     currency: course.currency,
     level: course.level,
     estimatedDurationMinutes:
@@ -237,6 +261,14 @@ function formToUpdateBody(form: CourseFormState): CourseUpdateBody {
       form.pricingType === "PAID" && form.priceAmount
         ? Number(form.priceAmount)
         : null,
+    ...(form.pricingType === "PAID"
+      ? {
+          discountEnabled: form.discountEnabled,
+          discountPercent: form.discountPercent.trim()
+            ? Number(form.discountPercent)
+            : null,
+        }
+      : {}),
     currency: form.currency.trim() || "JOD",
     level: form.level,
     estimatedDurationMinutes: form.estimatedDurationMinutes
@@ -268,6 +300,12 @@ function validateForEdit(form: CourseFormState): string[] {
     if (!form.priceAmount.trim() || Number.isNaN(price) || price <= 0) {
       missing.push("المبلغ مطلوب للكورسات المدفوعة.");
     }
+    const discountError = discountInputError(
+      form.discountEnabled,
+      form.discountPercent,
+      form.priceAmount,
+    );
+    if (discountError) missing.push(discountError);
   }
 
   return missing;
@@ -308,6 +346,12 @@ function validateForPublish(
     if (!form.priceAmount.trim() || Number.isNaN(price) || price <= 0) {
       missing.push("المبلغ مطلوب للكورسات المدفوعة.");
     }
+    const discountError = discountInputError(
+      form.discountEnabled,
+      form.discountPercent,
+      form.priceAmount,
+    );
+    if (discountError) missing.push(discountError);
   }
 
   return missing;
@@ -735,6 +779,7 @@ export function AdminCourseComposer({
 
       setRemovedLessonIds([]);
       setSavedCourseId(id);
+      await refreshPublicCoursePages();
       onSaved();
     } catch (e) {
       setFieldError(
@@ -817,6 +862,7 @@ export function AdminCourseComposer({
       });
 
       setSavedCourseId(id);
+      await refreshPublicCoursePages();
       onSaved();
     } catch (e) {
       if (e instanceof AdminApiError) {
@@ -1127,6 +1173,20 @@ export function AdminCourseComposer({
                   className="h-8 rounded-md py-1 px-2.5 text-left text-[0.6875rem]"
                   value={form.priceAmount}
                   onChange={(e) => patchForm({ priceAmount: e.target.value })}
+                />
+              </div>
+            ) : null}
+            {form.pricingType === "PAID" ? (
+              <div className="col-span-full">
+                <CourseDiscountFields
+                  idPrefix={formId}
+                  price={form.priceAmount}
+                  currency={form.currency.trim() || "JOD"}
+                  enabled={form.discountEnabled}
+                  percent={form.discountPercent}
+                  onChange={patchForm}
+                  disabled={busy || loadingCourse}
+                  compact
                 />
               </div>
             ) : null}

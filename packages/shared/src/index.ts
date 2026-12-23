@@ -1,5 +1,6 @@
 export * from "./constants";
 export * from "./courseThumbnailUrl";
+export * from "./coursePricing";
 export * from "./types";
 export * from "./schemas/pagination";
 export * from "./schemas/health";

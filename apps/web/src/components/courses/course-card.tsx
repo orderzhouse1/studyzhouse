@@ -1,6 +1,10 @@
 import Link from "next/link";
 import { normalizeCourseThumbnailUrl } from "@studyhouse/shared";
 
+import {
+  DiscountedPrice,
+  isDiscounted,
+} from "@/components/courses/course-price";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 
@@ -12,6 +16,9 @@ export type CourseCardCourse = {
   thumbnailUrl: string | null;
   pricingType: "FREE" | "PAID";
   priceAmount: string | null;
+  originalPriceAmount?: string | null;
+  hasDiscount?: boolean;
+  discountPercent?: number | null;
   currency: string;
   estimatedDurationMinutes: number | null;
   category: null | { id: string; name: string; slug: string };
@@ -54,12 +61,19 @@ export function CourseCard({
         )}
         <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/35 to-transparent p-4 pt-16">
           <div className="flex flex-wrap items-center gap-2">
-            <Badge
-              variant={course.pricingType === "FREE" ? "free" : "paid"}
-              className="backdrop-blur"
-            >
-              {priceLabel}
-            </Badge>
+            {isDiscounted(course) ? (
+              <DiscountedPrice
+                course={course}
+                className="rounded-full bg-white/95 px-2.5 py-1"
+              />
+            ) : (
+              <Badge
+                variant={course.pricingType === "FREE" ? "free" : "paid"}
+                className="backdrop-blur"
+              >
+                {priceLabel}
+              </Badge>
+            )}
             {course.category ? (
               <Badge
                 variant="outline"

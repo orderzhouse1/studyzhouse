@@ -11,6 +11,9 @@ export const studentSavedCourseItemSchema = z.object({
     thumbnailUrl: z.string().nullable(),
     pricingType: z.enum(["FREE", "PAID"]),
     priceAmount: z.string().nullable(),
+    originalPriceAmount: z.string().nullable(),
+    hasDiscount: z.boolean(),
+    discountPercent: z.number().nullable(),
     currency: z.string(),
     level: z.string(),
     category: z

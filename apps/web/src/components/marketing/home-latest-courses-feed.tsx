@@ -2,6 +2,7 @@ import { Calendar, User } from "lucide-react";
 import Link from "next/link";
 
 import type { CourseCardCourse } from "@/components/courses/course-card";
+import { DiscountedPrice } from "@/components/courses/course-price";
 import { cn } from "@/lib/utils";
 import { APP_NAME_AR } from "@studyhouse/shared";
 
@@ -66,6 +67,7 @@ function FeedCard({ course }: { course: CourseCardCourse }): React.ReactElement 
             {course.title}
           </Link>
         </h3>
+        <DiscountedPrice course={course} className="mt-auto" />
       </div>
     </article>
   );
