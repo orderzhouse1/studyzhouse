@@ -102,12 +102,14 @@ export type LessonDetail = {
 
 export type Qualification = {
   status: string;
-  policy: null | { enabled: boolean; requireAllRequiredTasks: boolean; requireLessonQuizzesPassed: boolean; requireFinalAssessment: boolean; minAverageScore: number | null };
+  policy: null | { enabled: boolean; requireAllRequiredTasks: boolean; requireLessonQuizzesPassed: boolean; requireFinalAssessment: boolean; requireAllRequiredLessons: boolean; professionalTrack: boolean; minAverageScore: number | null };
   tasks: { assignmentId: string; title: string; lessonTitle: string; isRequired: boolean; attempts: number; bestScore: number | null; latestScore: number | null; latestStatus: string | null; passed: boolean }[];
   missingRequired: string[];
   failedRequired: string[];
   quizzes: { total: number; passed: number; satisfied: boolean };
   finalAssessment: { required: boolean; passed: boolean };
+  lessons: { required: boolean; total: number; completed: number; satisfied: boolean };
+  configurationIssues: string[];
   averageBestScore: number | null;
   skillBreakdown: { key: string; title: string; percent: number }[];
 };
@@ -266,7 +268,7 @@ export const practicalApi = {
     get<{ items: { course: { id: string; title: string; status: string; lessons: number }; qualificationEnabled: boolean; assignments: number; ready: number; published: number; awaitingModelAnswer: number; awaitingAcademicApproval?: number }[] }>(
       `/readiness${courseIds?.length ? `?courseIds=${courseIds.join(",")}` : ""}`,
     ),
-  getPolicy: (courseId: string) => get<null | { enabled: boolean; requireAllRequiredTasks: boolean; requireLessonQuizzesPassed: boolean; requireFinalAssessment: boolean; minAverageScore: number | null; notes: string | null }>(`/courses/${courseId}/qualification-policy`),
+  getPolicy: (courseId: string) => get<null | { enabled: boolean; requireAllRequiredTasks: boolean; requireLessonQuizzesPassed: boolean; requireFinalAssessment: boolean; requireAllRequiredLessons: boolean; professionalTrack: boolean; minAverageScore: number | null; notes: string | null }>(`/courses/${courseId}/qualification-policy`),
   putPolicy: (courseId: string, body: unknown) => send("PUT", `/courses/${courseId}/qualification-policy`, body),
 };
 

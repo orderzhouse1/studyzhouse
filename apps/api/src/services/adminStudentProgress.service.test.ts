@@ -42,6 +42,8 @@ vi.mock("./audit.service.js", () => ({ writeAuditLog: writeAuditLogMock }));
 vi.mock("./studentLearning.service.js", () => ({
   updateEnrollmentProgressPercent: updateEnrollmentProgressPercentMock,
 }));
+// Covered against a real database in professional-qualification.integration.test.ts.
+vi.mock("./qualification.service.js", () => ({ syncAutomaticQualificationSafe: vi.fn(async () => undefined) }));
 vi.mock("./studentAssessment.service.js", () => ({
   evaluateCourseFinalLock: evaluateCourseFinalLockMock,
 }));

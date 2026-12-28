@@ -17,6 +17,7 @@ import {
 import { prisma } from "../lib/prisma.js";
 import { assessmentSubmissionUiStatusFromReview } from "./assessmentSubmission.service.js";
 import { withAssessmentSchemaReady } from "./studentAssessment.service.js";
+import { syncAutomaticQualificationSafe } from "./qualification.service.js";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -306,6 +307,8 @@ export async function reviewAssessmentSubmission(
         reviewedAt: new Date(),
       },
     });
+    // A staff-reviewed PDF final counts towards qualification in ordinary courses.
+    await syncAutomaticQualificationSafe(updated.courseId, [updated.studentId]);
 
     return {
       submissionId: updated.id,

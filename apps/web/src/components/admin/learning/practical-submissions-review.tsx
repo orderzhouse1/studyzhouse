@@ -15,6 +15,7 @@ export const SUB_STATUS: Record<string, { label: string; cls: string }> = {
   REVISION_REQUIRED: { label: "يحتاج تعديل", cls: "bg-amber-100 text-amber-800" },
   PROCESSING_FAILED: { label: "فشل تقني", cls: "bg-red-100 text-red-800" },
   MANUAL_REVIEW_REQUIRED: { label: "مراجعة يدوية", cls: "bg-orange-100 text-orange-800" },
+  RESUBMISSION_REQUIRED: { label: "الملف غير صالح للتقييم", cls: "bg-amber-100 text-amber-800" },
 };
 
 export function SubmissionsReview({ assignmentId, courseId }: { assignmentId?: string; courseId?: string }) {

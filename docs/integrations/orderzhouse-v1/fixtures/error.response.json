@@ -1,0 +1,7 @@
+{
+  "success": false,
+  "error": {
+    "code": "LINK_NOT_CONFIRMED",
+    "message": "The student has not confirmed this link yet."
+  }
+}

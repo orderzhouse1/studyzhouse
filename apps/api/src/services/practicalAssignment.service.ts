@@ -24,15 +24,18 @@ import {
 import { readPrivateFile, storePrivateFile } from "../lib/practicalFileStorage.js";
 import {
   InvalidAiResultError,
+  professionalOutcome,
   scoreAiResult,
+  UncertainAiResultError,
   validateRubric,
   type RubricSnapshotCriterion,
 } from "../lib/practicalScoring.js";
 import { prisma } from "../lib/prisma.js";
+import { isPracticalPassEvidence, UNCOUNTED_SUBMISSION_STATUSES } from "../lib/qualificationEvidence.js";
 import { writeAuditLog } from "./audit.service.js";
 import { recordServerLearningEvent } from "./learningTelemetry.service.js";
 import { gradingEnabled } from "./practicalActivation.service.js";
-import { syncAutomaticQualificationSafe } from "./qualification.service.js";
+import { isProfessionalCourse, syncAutomaticQualificationSafe } from "./qualification.service.js";
 import {
   EVALUATOR_VERSION,
   ProviderPermanentError,
@@ -467,11 +470,11 @@ export async function listLessonAssignmentsForStudent(studentId: string, lessonI
       submissions: {
         where: { studentId },
         orderBy: { attemptNo: "desc" },
-        include: { evaluations: { orderBy: { createdAt: "desc" }, take: 1 }, reviews: { orderBy: { createdAt: "desc" }, take: 1 } },
+        include: { version: { select: { passThreshold: true } }, evaluations: { orderBy: { createdAt: "desc" }, take: 1 }, reviews: { orderBy: { createdAt: "desc" }, take: 1 } },
       },
     },
   });
-  const aiAvailable = await practicalAiAvailable();
+  const [aiAvailable, professional] = await Promise.all([practicalAiAvailable(), isProfessionalCourse(lesson.courseId)]);
   return rows.map((a) => ({
     id: a.id,
     title: a.title,
@@ -487,8 +490,8 @@ export async function listLessonAssignmentsForStudent(studentId: string, lessonI
     allowTextResponse: a.allowTextResponse,
     criteria: a.criteria,
     files: a.resources.map((r) => ({ id: r.id, fileName: r.originalFileName, size: r.size })),
-    attemptsUsed: a.submissions.filter((s) => s.status !== PracticalSubmissionStatus.PROCESSING_FAILED).length,
-    passed: a.submissions.some((s) => s.status === PracticalSubmissionStatus.PASSED),
+    attemptsUsed: a.submissions.filter((s) => !UNCOUNTED_SUBMISSION_STATUSES.includes(s.status)).length,
+    passed: a.submissions.some((s) => (professional ? isPracticalPassEvidence(s, { professional }) : s.status === PracticalSubmissionStatus.PASSED)),
     attempts: a.submissions.map(presentSubmissionForStudent),
   }));
 }
@@ -507,7 +510,8 @@ function presentSubmissionForStudent(s: SubmissionWithEval) {
     hasText: !!s.textResponse,
     createdAt: s.createdAt,
     finalScore: s.finalScore,
-    evaluation: result
+    // An unusable document has no academic result to show.
+    evaluation: result && s.status !== PracticalSubmissionStatus.RESUBMISSION_REQUIRED
       ? {
           totalScore: ev.totalScore,
           passed: ev.passed,
@@ -571,8 +575,14 @@ export async function createSubmissionForStudent(
   const contentHash = sha256Hex(text);
 
   // Identical content: do not create a new attempt or spend AI cost again.
-  const latest = await prisma.practicalSubmission.findFirst({ where: { assignmentId, studentId }, orderBy: { attemptNo: "desc" }, include: { job: true } });
-  if (latest && latest.contentHash === contentHash && latest.versionId === a.publishedVersionId) {
+  const latest = await prisma.practicalSubmission.findFirst({ where: { assignmentId, studentId }, orderBy: { attemptNo: "desc" }, include: { version: { select: { passThreshold: true } }, evaluations: { orderBy: { createdAt: "desc" }, take: 1 }, reviews: { orderBy: { createdAt: "desc" }, take: 1 } } });
+  // Professional track: a pass without real automatic evidence, or an attempt parked for a human, must not trap the student.
+  const superseded =
+    !!latest &&
+    (latest.status === PracticalSubmissionStatus.PASSED || latest.status === PracticalSubmissionStatus.MANUAL_REVIEW_REQUIRED) &&
+    (await isProfessionalCourse(a.courseId)) &&
+    !isPracticalPassEvidence(latest, { professional: true });
+  if (latest && !superseded && latest.contentHash === contentHash && latest.versionId === a.publishedVersionId) {
     if (latest.status === PracticalSubmissionStatus.PROCESSING_FAILED) {
       await requeueSubmission(latest.id);
       return { submissionId: latest.id, duplicate: true, requeued: true };
@@ -583,11 +593,11 @@ export async function createSubmissionForStudent(
     where: { assignmentId, studentId, status: { in: [PracticalSubmissionStatus.QUEUED, PracticalSubmissionStatus.EVALUATING, PracticalSubmissionStatus.UPLOADED] } },
   });
   if (inFlight > 0) throw new AppError("EVALUATION_IN_PROGRESS", "يوجد حل قيد التقييم حاليًا. انتظر النتيجة قبل إعادة الرفع.", 409);
-  if (latest?.status === PracticalSubmissionStatus.PASSED) {
+  if (latest?.status === PracticalSubmissionStatus.PASSED && !superseded) {
     throw new AppError("ALREADY_PASSED", "لقد اجتزت هذه المهمة بالفعل.", 409);
   }
   const used = await prisma.practicalSubmission.count({
-    where: { assignmentId, studentId, status: { not: PracticalSubmissionStatus.PROCESSING_FAILED } },
+    where: { assignmentId, studentId, status: { notIn: UNCOUNTED_SUBMISSION_STATUSES } },
   });
   if (a.maxAttempts != null && used >= a.maxAttempts) {
     throw new AppError("ATTEMPTS_EXHAUSTED", "استنفدت عدد المحاولات المسموح بها لهذه المهمة.", 409);
@@ -677,6 +687,10 @@ function backoffMs(attempt: number, hint?: number) {
   return Math.max(hint ?? 0, Math.min(15 * 60_000, 30_000 * 2 ** (attempt - 1)));
 }
 
+/** Professional track: after the quick retries, keep trying hourly for about a day before asking the student to resend. */
+const PROFESSIONAL_MAX_PROVIDER_ATTEMPTS = 28;
+const PROFESSIONAL_SLOW_RETRY_MS = 60 * 60_000;
+
 /** Process a claimed job. Provider failures never become academic failures. */
 export async function processJob(job: ClaimedJob, provider: PracticalEvaluatorProvider | null, workerId = WORKER_ID): Promise<string> {
   const sub = await prisma.practicalSubmission.findUnique({
@@ -706,6 +720,7 @@ export async function processJob(job: ClaimedJob, provider: PracticalEvaluatorPr
     return "grading-disabled";
   }
 
+  const professional = await isProfessionalCourse(sub.courseId);
   await prisma.practicalSubmission.update({ where: { id: sub.id }, data: { status: PracticalSubmissionStatus.EVALUATING } });
   const rubric = sub.version.rubricJson as unknown as RubricSnapshotCriterion[];
   try {
@@ -718,7 +733,11 @@ export async function processJob(job: ClaimedJob, provider: PracticalEvaluatorPr
       passThreshold: sub.version.passThreshold,
     });
     const scored = scoreAiResult(out.raw, rubric, sub.version.passThreshold);
-    const status = scored.needsManualReview
+    const outcome = professional ? professionalOutcome(scored, sub.version.passThreshold) : "decided";
+    if (outcome === "uncertain") throw new UncertainAiResultError(`AI result not certain (${scored.ai.evaluation_status}, uncertainty ${scored.ai.uncertainty})`);
+    const status = outcome === "resubmit"
+      ? PracticalSubmissionStatus.RESUBMISSION_REQUIRED
+      : scored.needsManualReview
       ? PracticalSubmissionStatus.MANUAL_REVIEW_REQUIRED
       : scored.passed
         ? PracticalSubmissionStatus.PASSED
@@ -746,11 +765,11 @@ export async function processJob(job: ClaimedJob, provider: PracticalEvaluatorPr
           durationMs: out.durationMs,
         },
       });
-      await tx.practicalSubmission.update({ where: { id: sub.id }, data: { status, finalScore: scored.totalScore } });
+      await tx.practicalSubmission.update({ where: { id: sub.id }, data: { status, finalScore: outcome === "resubmit" ? null : scored.totalScore } });
       return true;
     });
     if (committed) {
-      const type = status === PracticalSubmissionStatus.PASSED ? "ASSIGNMENT_PASSED" : status === PracticalSubmissionStatus.REVISION_REQUIRED ? "ASSIGNMENT_REVISION_REQUIRED" : "ASSIGNMENT_MANUAL_REVIEW";
+      const type = status === PracticalSubmissionStatus.PASSED ? "ASSIGNMENT_PASSED" : status === PracticalSubmissionStatus.REVISION_REQUIRED ? "ASSIGNMENT_REVISION_REQUIRED" : status === PracticalSubmissionStatus.RESUBMISSION_REQUIRED ? "ASSIGNMENT_RESUBMISSION_REQUIRED" : "ASSIGNMENT_MANUAL_REVIEW";
       await recordServerLearningEvent({ studentId: sub.studentId, type: "AI_EVALUATION_COMPLETED", courseId: sub.courseId, metadata: { submissionId: sub.id, score: scored.totalScore, isMock: out.isMock } });
       await recordServerLearningEvent({ studentId: sub.studentId, type, courseId: sub.courseId, metadata: { submissionId: sub.id, score: scored.totalScore } });
       await syncAutomaticQualificationSafe(sub.courseId, [sub.studentId]);
@@ -764,12 +783,25 @@ export async function processJob(job: ClaimedJob, provider: PracticalEvaluatorPr
       await prisma.practicalSubmission.update({ where: { id: sub.id }, data: { status: PracticalSubmissionStatus.QUEUED } });
       return "retry";
     }
+    const refused = e instanceof ProviderPermanentError && e.code === "MODEL_REFUSAL";
+    const providerProblem = e instanceof ProviderTransientError || (e instanceof ProviderPermanentError && !refused);
+    if (professional && providerProblem && job.attempts < PROFESSIONAL_MAX_PROVIDER_ATTEMPTS) {
+      await finishJob({ status: EvaluationJobStatus.QUEUED, runAfter: new Date(Date.now() + PROFESSIONAL_SLOW_RETRY_MS), lastError: msg });
+      await prisma.practicalSubmission.update({ where: { id: sub.id }, data: { status: PracticalSubmissionStatus.QUEUED } });
+      return "retry";
+    }
     // Exhausted or permanent: route to humans. Never an academic failure.
+    // Professional track has no human step: a refused document needs a new file, anything else is recoverable
+    // (identical resubmission or an admin requeue evaluates it again). Neither consumes the attempt.
     // Provider/API errors (auth, quota, outages) never consume the student's attempt: PROCESSING_FAILED is
     // not counted and an identical resubmission requeues it. Content-related outcomes (unusable AI result,
     // model refusal) go to a human reviewer.
-    const toHuman = e instanceof InvalidAiResultError || (e instanceof ProviderPermanentError && e.code === "MODEL_REFUSAL");
-    const finalStatus = toHuman ? PracticalSubmissionStatus.MANUAL_REVIEW_REQUIRED : PracticalSubmissionStatus.PROCESSING_FAILED;
+    const toHuman = !professional && (e instanceof InvalidAiResultError || refused);
+    const finalStatus = toHuman
+      ? PracticalSubmissionStatus.MANUAL_REVIEW_REQUIRED
+      : professional && refused
+        ? PracticalSubmissionStatus.RESUBMISSION_REQUIRED
+        : PracticalSubmissionStatus.PROCESSING_FAILED;
     await finishJob({ status: EvaluationJobStatus.FAILED, lastError: msg });
     await prisma.practicalSubmission.update({ where: { id: sub.id }, data: { status: finalStatus } });
     await syncAutomaticQualificationSafe(sub.courseId, [sub.studentId]);
@@ -866,6 +898,9 @@ export async function reviewSubmissionAdmin(submissionId: string, newScore: numb
   const s = await prisma.practicalSubmission.findUnique({ where: { id: submissionId }, include: { version: true } });
   if (!s) throw new AppError("NOT_FOUND", "التسليم غير موجود.", 404);
   const newStatus = newScore > s.version.passThreshold ? PracticalSubmissionStatus.PASSED : PracticalSubmissionStatus.REVISION_REQUIRED;
+  if (newStatus === PracticalSubmissionStatus.PASSED && (await isProfessionalCourse(s.courseId))) {
+    throw new AppError("PROFESSIONAL_AUTOMATIC_ONLY", "النجاح في المسار المهني يصدر عن التقييم الآلي فقط. أعد جدولة التقييم أو اطلب من الطالب إعادة الرفع.", 409);
+  }
   await prisma.$transaction([
     prisma.practicalReview.create({ data: { submissionId, reviewerId: actorId, previousScore: s.finalScore, newScore, newStatus, reason } }),
     prisma.practicalSubmission.update({ where: { id: submissionId }, data: { finalScore: newScore, status: newStatus } }),

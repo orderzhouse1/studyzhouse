@@ -24,6 +24,7 @@ import { mapCoursePublic } from "../lib/courseMapper.js";
 import { prisma } from "../lib/prisma.js";
 import {
   assertStudentEnrollmentForPublishedCourse,
+  completedEnrollmentKeepsAccess,
   flattenPublishedLessons,
   updateEnrollmentProgressPercent,
 } from "../services/studentLearning.service.js";
@@ -32,6 +33,7 @@ import {
   type LessonProgressBody,
 } from "@studyhouse/shared";
 import { studentCanAccessCourse, studentCourseWhere } from "../lib/qaPrivateCourses.js";
+import { syncAutomaticQualificationSafe } from "../services/qualification.service.js";
 
 const DESCRIPTION_MAX = 8000;
 
@@ -711,6 +713,7 @@ export async function postStudentLessonComplete(
   });
 
   await recordServerLearningEvent({ studentId, type: "LESSON_COMPLETED", courseId: lesson.courseId, lessonId: lesson.id });
+  await syncAutomaticQualificationSafe(lesson.courseId, [studentId]);
   res.status(200).json({
     success: true,
     data: {
@@ -754,7 +757,9 @@ export async function getStudentCourseAccess(
     select: { id: true, status: true, progressPercent: true },
   });
 
-  const isEnrolled = enrollment?.status === EnrollmentStatus.ACTIVE;
+  const isEnrolled =
+    enrollment?.status === EnrollmentStatus.ACTIVE ||
+    (enrollment?.status === EnrollmentStatus.COMPLETED && (await completedEnrollmentKeepsAccess(course.id)));
   assertIosCourseDetailVisible(req, course, isEnrolled);
 
   const pendingPaymentRequest = isMobileReaderClient(req)

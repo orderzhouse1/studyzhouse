@@ -1,5 +1,7 @@
 import { flushDirtySummaries, purgeOldTelemetry } from "../services/learningTelemetry.service.js";
 import { runEvaluationBatch } from "../services/practicalAssignment.service.js";
+import { deliverDueEvents, reconcileOrderzhouse } from "../services/orderzhouseIntegration.service.js";
+import { reconcileQualifications } from "../services/qualification.service.js";
 
 /**
  * In-process durable worker. State lives in PostgreSQL (EvaluationJob rows), so a
@@ -31,6 +33,15 @@ export function startLearningIntelWorker(env = process.env): () => void {
   const retentionDays = Number(env.TELEMETRY_RETENTION_DAYS) || 730;
   const retentionTick = guard("retention", () => purgeOldTelemetry(retentionDays));
 
+  const qualificationTick = guard("qualification reconcile", reconcileQualifications);
+
+  // Both return immediately while the OrderzHouse integration is switched off.
+  const outboxTick = guard("orderzhouse outbox", () => deliverDueEvents());
+  const integrationTick = guard("orderzhouse reconcile", reconcileOrderzhouse);
+
+  timers.push(setInterval(outboxTick, 5000));
+  timers.push(setInterval(integrationTick, 60 * 60_000));
+  timers.push(setInterval(qualificationTick, Number(env.QUALIFICATION_RECONCILE_MS) || 10 * 60_000));
   timers.push(setInterval(evalTick, Number(env.PRACTICAL_WORKER_INTERVAL_MS) || 5000));
   timers.push(setInterval(summaryTick, 60_000));
   timers.push(setInterval(retentionTick, 24 * 60 * 60_000));

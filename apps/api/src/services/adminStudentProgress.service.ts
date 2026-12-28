@@ -12,6 +12,7 @@ import { prisma } from "../lib/prisma.js";
 import { writeAuditLog } from "./audit.service.js";
 import { updateEnrollmentProgressPercent } from "./studentLearning.service.js";
 import { evaluateCourseFinalLock } from "./studentAssessment.service.js";
+import { syncAutomaticQualificationSafe } from "./qualification.service.js";
 
 export type FinalAssessmentEligibilityCode =
   | "available_normally"
@@ -170,7 +171,7 @@ export async function getEnrollmentProgressControl(
   } else if (submission) {
     eligibility = "submitted";
     eligibilityReason = "يوجد تسليم سابق للاختبار النهائي.";
-  } else if (overrideActive) {
+  } else if (overrideActive && !lock.locked) {
     eligibility = "available_by_override";
     eligibilityReason =
       "متاح باستثناء إداري من مدير النظام الأعلى (بدون تغيير نسبة تقدّم الدروس).";
@@ -348,6 +349,7 @@ export async function completeRemainingLessonsForEnrollment(
     req,
   });
 
+  await syncAutomaticQualificationSafe(enrollment.courseId, [studentId]);
   return getEnrollmentProgressControl(actor, studentId, enrollmentId);
 }
 
@@ -434,6 +436,7 @@ export async function markLessonCompleteAdmin(
     req,
   });
 
+  await syncAutomaticQualificationSafe(enrollment.courseId, [studentId]);
   return getEnrollmentProgressControl(actor, studentId, enrollmentId);
 }
 
@@ -495,6 +498,7 @@ export async function revertAdminLessonCompletion(
     req,
   });
 
+  await syncAutomaticQualificationSafe(enrollment.courseId, [studentId]);
   return getEnrollmentProgressControl(actor, studentId, enrollmentId);
 }
 
@@ -560,6 +564,7 @@ export async function grantFinalAssessmentAccessOverride(
     req,
   });
 
+  await syncAutomaticQualificationSafe(enrollment.courseId, [studentId]);
   return getEnrollmentProgressControl(actor, studentId, enrollmentId);
 }
 
@@ -606,5 +611,6 @@ export async function revokeFinalAssessmentAccessOverride(
     req,
   });
 
+  await syncAutomaticQualificationSafe(enrollment.courseId, [studentId]);
   return getEnrollmentProgressControl(actor, studentId, enrollmentId);
 }

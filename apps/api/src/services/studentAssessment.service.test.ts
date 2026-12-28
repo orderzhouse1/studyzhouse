@@ -40,10 +40,17 @@ const prismaMock = {
     deleteMany: vi.fn(),
     createMany: vi.fn(),
   },
+  // No row: an ordinary course without a qualification policy.
+  courseQualificationPolicy: { findUnique: async () => null },
   $transaction: vi.fn(),
 };
 
 vi.mock("../lib/prisma.js", () => ({ prisma: prismaMock }));
+// The sync hook is covered against a real database in professional-qualification.integration.test.ts.
+vi.mock("./qualification.service.js", async (original) => ({
+  ...(await original<typeof import("./qualification.service.js")>()),
+  syncAutomaticQualificationSafe: vi.fn(async () => undefined),
+}));
 
 function baseAssessment(overrides: Record<string, unknown> = {}) {
   return {

@@ -3,6 +3,7 @@ import {
   CourseStatus,
   EnrollmentStatus,
   LessonStatus,
+  PracticalAssignmentStatus,
   Prisma,
 } from "@prisma/client";
 
@@ -50,6 +51,19 @@ export function flattenPublishedLessons(
   return out;
 }
 
+/**
+ * Passing the final sets an enrollment to COMPLETED. Courses with practical tasks or a qualification policy
+ * must stay open after that, otherwise a student who passes the final early can never submit the tasks.
+ * Other courses keep their existing behaviour.
+ */
+export async function completedEnrollmentKeepsAccess(courseId: string): Promise<boolean> {
+  const [policy, task] = await Promise.all([
+    prisma.courseQualificationPolicy.findFirst({ where: { courseId, enabled: true }, select: { id: true } }),
+    prisma.practicalAssignment.findFirst({ where: { courseId, status: PracticalAssignmentStatus.PUBLISHED }, select: { id: true } }),
+  ]);
+  return !!policy || !!task;
+}
+
 export async function assertStudentEnrollmentForPublishedCourse(
   studentId: string,
   courseId: string,
@@ -68,10 +82,13 @@ export async function assertStudentEnrollmentForPublishedCourse(
     where: {
       studentId,
       courseId,
-      status: EnrollmentStatus.ACTIVE,
+      status: { in: [EnrollmentStatus.ACTIVE, EnrollmentStatus.COMPLETED] },
     },
   });
-  if (!enrollment) {
+  if (
+    !enrollment ||
+    (enrollment.status === EnrollmentStatus.COMPLETED && !(await completedEnrollmentKeepsAccess(courseId)))
+  ) {
     throw new AppError(
       "FORBIDDEN",
       "أنت غير مسجّل في هذا الكورس.",

@@ -15,6 +15,14 @@ export class InvalidAiResultError extends Error {
   }
 }
 
+/** Structurally valid output that the model itself is not sure about. Never turned into a pass or a fail. */
+export class UncertainAiResultError extends InvalidAiResultError {
+  constructor(message: string) {
+    super(message);
+    this.name = "UncertainAiResultError";
+  }
+}
+
 export type ScoredCriterion = {
   key: string;
   title: string;
@@ -101,11 +109,26 @@ export function scoreAiResult(
   return {
     totalScore,
     lostPoints,
-    passed: isPracticalPass(totalScore, passThreshold),
+    // An off-topic or unreadable document can never pass, whatever points the model attached to it.
+    passed: isPracticalPass(totalScore, passThreshold) && ai.evaluation_status !== "off_topic" && ai.evaluation_status !== "unreadable_or_empty",
     needsManualReview,
     criteria,
     ai,
   };
+}
+
+/**
+ * Strict reading of a scored result for the professional track, where no human decides:
+ * - "resubmit": the document is unusable; the student uploads a new file and keeps the attempt.
+ * - "uncertain": not reliable enough to decide; evaluate again automatically.
+ * - "decided": a normal pass/fail.
+ */
+export function professionalOutcome(s: ScoredEvaluation, passThreshold: number): "decided" | "resubmit" | "uncertain" {
+  if (s.ai.evaluation_status === "unreadable_or_empty") return "resubmit";
+  if (s.needsManualReview) return "uncertain";
+  // Contradictory: called off-topic but given a passing score.
+  if (s.ai.evaluation_status === "off_topic" && isPracticalPass(s.totalScore, passThreshold)) return "uncertain";
+  return "decided";
 }
 
 /** Templates for common content-writing tasks (fully editable by admins). */

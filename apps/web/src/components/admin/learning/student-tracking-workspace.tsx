@@ -84,6 +84,7 @@ export const QUAL_LABELS: Record<string, { label: string; cls: string }> = {
   REVISION_REQUIRED: { label: "يحتاج تعديل", cls: "bg-amber-100 text-amber-800" },
   QUALIFIED: { label: "مؤهَّل", cls: "bg-emerald-600 text-white" },
   MANUAL_REVIEW_REQUIRED: { label: "يحتاج مراجعة يدوية", cls: "bg-orange-100 text-orange-800" },
+  REVOKED: { label: "التسجيل ملغى", cls: "bg-red-100 text-red-800" },
 };
 
 export function StudentTrackingWorkspace({ studentId, root }: { studentId: string; root: "/admin" | "/super-admin" }) {
@@ -497,6 +498,13 @@ function IntervalList({ title, items, cls }: { title: string; items: { start: nu
   );
 }
 
+const CONFIG_ISSUES: Record<string, string> = {
+  NO_REQUIRED_LESSONS: "لا توجد دروس مطلوبة منشورة.",
+  NO_REQUIRED_TASKS: "لا توجد مهام عملية إلزامية منشورة.",
+  TASK_WITHOUT_AI_GRADING: "توجد مهمة إلزامية بلا تقييم آلي.",
+  NO_AUTO_GRADED_FINAL: "لا يوجد اختبار نهائي مُفعّل يُصحَّح تلقائيًا.",
+};
+
 function QualificationPanel({ q }: { q: Qualification }) {
   const lbl = QUAL_LABELS[q.status] ?? QUAL_LABELS.NOT_CONFIGURED;
   return (
@@ -508,7 +516,18 @@ function QualificationPanel({ q }: { q: Qualification }) {
         <span className={cn("rounded-full px-2 py-0.5 text-[0.6875rem] font-bold", lbl.cls)}>{lbl.label}</span>
       </div>
       {q.status === "NOT_CONFIGURED" ? (
-        <p className="text-xs text-muted-foreground">لم تُضبط متطلبات التأهيل لهذا الكورس بعد. اضبطها من صفحة المهام العملية للكورس.</p>
+        q.configurationIssues.length ? (
+          <div className="text-xs text-amber-800">
+            <p>إعداد المسار المهني غير مكتمل، ولن يتأهل أي طالب قبل استكماله:</p>
+            <ul className="list-disc ps-5">
+              {q.configurationIssues.map((i) => (
+                <li key={i}>{CONFIG_ISSUES[i] ?? i}</li>
+              ))}
+            </ul>
+          </div>
+        ) : (
+          <p className="text-xs text-muted-foreground">لم تُضبط متطلبات التأهيل لهذا الكورس بعد. اضبطها من صفحة المهام العملية للكورس.</p>
+        )
       ) : (
         <>
           <ul className="space-y-1.5 text-xs">
@@ -532,6 +551,7 @@ function QualificationPanel({ q }: { q: Qualification }) {
           </ul>
           {q.missingRequired.length ? <p className="text-[0.6875rem] text-amber-800">مهام إلزامية لم تُسلَّم: {q.missingRequired.join("، ")}</p> : null}
           {q.failedRequired.length ? <p className="text-[0.6875rem] text-amber-800">مهام إلزامية لم تُجتز بعد: {q.failedRequired.join("، ")}</p> : null}
+          {q.lessons.required ? <p className="text-[0.6875rem]">الدروس المطلوبة: {q.lessons.completed}/{q.lessons.total}</p> : null}
           {q.policy?.requireLessonQuizzesPassed ? <p className="text-[0.6875rem]">اختبارات الدروس: {q.quizzes.passed}/{q.quizzes.total}</p> : null}
           {q.finalAssessment.required ? <p className="text-[0.6875rem]">التقييم النهائي: {q.finalAssessment.passed ? "ناجح" : "غير مكتمل"}</p> : null}
           {q.skillBreakdown.length ? (

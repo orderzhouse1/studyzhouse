@@ -1,11 +1,12 @@
 import { Router } from "express";
 import { UserRole } from "@prisma/client";
 
-import { API_VERSION, apiBasePath } from "@studyhouse/shared";
+import { API_VERSION, apiBasePath, ORDERZHOUSE_INBOUND_PREFIX } from "@studyhouse/shared";
 
 import { requireAuth } from "../middlewares/requireAuth.js";
 import { requireRole } from "../middlewares/requireRole.js";
 import { adminLearningIntelRouter, studentLearningIntelRouter } from "./learningIntel.routes.js";
+import { orderzhouseServerRouter, orderzhouseStudentRouter, orderzhouseSuperAdminRouter } from "./orderzhouseIntegration.routes.js";
 import { authRouter } from "./auth.routes.js";
 import { categoriesAdminRouter } from "./categoriesAdmin.routes.js";
 import { categoriesPublicRouter } from "./categoriesPublic.routes.js";
@@ -202,6 +203,9 @@ export function createApiRouter(): Router {
   );
 
   router.use(`${base}/student`, requireAuth, requireRole(STUDENT_ONLY), studentLearningIntelRouter);
+  router.use(`${base}/student`, requireAuth, requireRole(STUDENT_ONLY), orderzhouseStudentRouter);
+  router.use(`${base}${ORDERZHOUSE_INBOUND_PREFIX}`, orderzhouseServerRouter);
+  router.use(`${base}/super-admin`, requireAuth, requireRole(SUPER_ADMIN_ONLY), orderzhouseSuperAdminRouter);
   router.use(`${base}/admin/learning`, requireAuth, requireRole(ADMIN_ACCESS_ROLES), adminLearningIntelRouter);
 
   return router;

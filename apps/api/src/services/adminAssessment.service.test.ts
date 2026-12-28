@@ -45,6 +45,11 @@ const prismaMock = {
 };
 
 vi.mock("../lib/prisma.js", () => ({ prisma: prismaMock }));
+// The sync hook is covered against a real database in professional-qualification.integration.test.ts.
+vi.mock("./qualification.service.js", async (original) => ({
+  ...(await original<typeof import("./qualification.service.js")>()),
+  syncAutomaticQualificationSafe: vi.fn(async () => undefined),
+}));
 vi.mock("./audit.service.js", () => ({
   writeAuditLog: vi.fn().mockResolvedValue(undefined),
 }));

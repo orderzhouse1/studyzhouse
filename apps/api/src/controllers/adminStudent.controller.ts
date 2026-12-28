@@ -19,6 +19,7 @@ import { prisma } from "../lib/prisma.js";
 import { writeAuditLog } from "../services/audit.service.js";
 import { createNotification } from "../services/notification.service.js";
 import { getStudentProfileSummaryForAdmin } from "../services/studentProfile.service.js";
+import { isProfessionalCourse, syncAutomaticQualificationSafe } from "../services/qualification.service.js";
 import type {
   AdminEnrollmentCreateBody,
   AdminStudentCreateBody,
@@ -465,6 +466,7 @@ export async function enrollStudentAdmin(
     });
   }
 
+  await syncAutomaticQualificationSafe(course.id, [studentId]);
   await writeAuditLog({
     actorId,
     action: "STUDENT_ENROLLED_BY_ADMIN",
@@ -520,7 +522,11 @@ export async function revokeStudentEnrollmentAdmin(
   if (!enrollment) {
     throw new AppError("NOT_FOUND", "التسجيل غير موجود.", 404);
   }
-  if (enrollment.status !== EnrollmentStatus.ACTIVE) {
+  // A qualified student's enrollment is COMPLETED; on a professional track it must stay revocable.
+  const revocable =
+    enrollment.status === EnrollmentStatus.ACTIVE ||
+    (enrollment.status === EnrollmentStatus.COMPLETED && (await isProfessionalCourse(enrollment.courseId)));
+  if (!revocable) {
     throw new AppError(
       "INVALID_STATE",
       "التسجيل غير نشط بالفعل.",
@@ -532,6 +538,7 @@ export async function revokeStudentEnrollmentAdmin(
     where: { id: enrollment.id },
     data: { status: EnrollmentStatus.REVOKED },
   });
+  await syncAutomaticQualificationSafe(updated.courseId, [studentId]);
 
   await writeAuditLog({
     actorId,

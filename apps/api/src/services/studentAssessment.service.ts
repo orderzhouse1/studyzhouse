@@ -28,6 +28,7 @@ import { AppError } from "../lib/AppError.js";
 import { prisma } from "../lib/prisma.js";
 import { ensureCertificateAfterCourseCompletion } from "./certificate.service.js";
 import { assertStudentEnrollmentForPublishedCourse } from "./studentLearning.service.js";
+import { isProfessionalCourse, professionalFinalLockReason, syncAutomaticQualificationSafe } from "./qualification.service.js";
 import { studentCourseWhere } from "../lib/qaPrivateCourses.js";
 
 export type AssessmentChoicePublic = {
@@ -619,6 +620,16 @@ export async function evaluateCourseFinalLock(
   enrollmentId: string,
   courseId: string,
 ): Promise<{ locked: boolean; lockReason: string | null }> {
+  // Professional track: every preceding requirement applies and no administrative exception unlocks the final.
+  if (await isProfessionalCourse(courseId)) {
+    const reason = await professionalFinalLockReason(studentId, courseId);
+    if (reason) return { locked: true, lockReason: reason };
+    const requiredQuizzes = await requiredLessonQuizzesPassed(studentId, courseId);
+    return requiredQuizzes.complete
+      ? { locked: false, lockReason: null }
+      : { locked: true, lockReason: `اجتز اختبارات الدروس المطلوبة أولاً (متبقي ${requiredQuizzes.missingCount}).` };
+  }
+
   // Narrow Super Admin override: unlock final gating only (no fabricated progress).
   const enrollment = await prisma.enrollment.findUnique({
     where: { id: enrollmentId },
@@ -1498,6 +1509,8 @@ export async function submitAssessmentAttempt(
 
       return attemptRow;
     });
+    // The final (or a quiz) is often the last missing requirement.
+    await syncAutomaticQualificationSafe(attempt.courseId, [studentId]);
 
     if (passed && assessment.scope === AssessmentScope.COURSE_FINAL) {
       void ensureCertificateAfterCourseCompletion(attempt.enrollmentId, {

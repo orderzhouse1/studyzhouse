@@ -84,6 +84,7 @@ describeIntegration("Learning intelligence (TEST_DATABASE_URL, mock AI provider)
   beforeAll(async () => {
     applyIntegrationProcessEnv();
     process.env.PRACTICAL_AI_PROVIDER = "mock";
+    process.env.QUALIFICATION_ALLOW_MOCK_EVIDENCE = "true";
     process.env.PRACTICAL_SUBMISSION_HOURLY_LIMIT = "100";
     process.env.PRIVATE_STORAGE_DIR = `${process.cwd()}/.test-private-${runId}`;
     process.env.UPLOAD_PROVIDER = "local";

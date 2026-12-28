@@ -1,5 +1,6 @@
 import {
   AssessmentAttemptStatus,
+  AssessmentGradingSource,
   AssessmentDeliveryMode,
   AssessmentQuestionType,
   AssessmentScope,
@@ -41,6 +42,7 @@ import { prismaSkipTake } from "../lib/pagination.js";
 import { prisma } from "../lib/prisma.js";
 import { ensureCertificateAfterCourseCompletion } from "./certificate.service.js";
 import { withAssessmentSchemaReady } from "./studentAssessment.service.js";
+import { syncAutomaticQualificationSafe } from "./qualification.service.js";
 import { writeAuditLog } from "./audit.service.js";
 import type { Request } from "express";
 
@@ -1458,6 +1460,7 @@ export async function overrideAssessmentAttemptAdmin(input: {
           data: {
             status: AssessmentAttemptStatus.PASSED,
             passed: true,
+            gradingSource: AssessmentGradingSource.ADMIN_OVERRIDE,
             score: attempt.score ?? 100,
             gradedAt: now,
             submittedAt: attempt.submittedAt ?? now,
@@ -1523,6 +1526,8 @@ export async function overrideAssessmentAttemptAdmin(input: {
       afterJson: after,
       req,
     });
+
+    await syncAutomaticQualificationSafe(attempt.courseId, [attempt.studentId]);
 
     if (enrollmentUpdated) {
       void ensureCertificateAfterCourseCompletion(attempt.enrollmentId, {

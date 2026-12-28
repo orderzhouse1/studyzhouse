@@ -46,6 +46,7 @@ const QUAL_AR: Record<string, string> = {
   REVISION_REQUIRED: "يتطلب تعديلاً",
   MANUAL_REVIEW_REQUIRED: "بانتظار مراجعة يدوية",
   QUALIFIED: "مؤهل (تلقائيًا)",
+  REVOKED: "التسجيل ملغى",
   NOT_QUALIFIED: "غير مؤهل",
 };
 const TRACK_AR: Record<string, string> = {
@@ -56,7 +57,7 @@ const TRACK_AR: Record<string, string> = {
 };
 const SUB_AR: Record<string, string> = {
   UPLOADED: "مرفوع", QUEUED: "بالانتظار", EVALUATING: "قيد التقييم", PASSED: "ناجح",
-  REVISION_REQUIRED: "يتطلب تعديلاً", PROCESSING_FAILED: "تعذّرت المعالجة", MANUAL_REVIEW_REQUIRED: "مراجعة يدوية",
+  REVISION_REQUIRED: "يتطلب تعديلاً", PROCESSING_FAILED: "تعذّرت المعالجة", MANUAL_REVIEW_REQUIRED: "مراجعة يدوية", RESUBMISSION_REQUIRED: "الملف غير صالح للتقييم",
 };
 const ADMIN_EVENT_AR: Record<string, string> = {
   ADMIN_LESSON_COMPLETED: "إكمال درس من الإدارة",

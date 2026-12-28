@@ -42,3 +42,4 @@ export * from "./assessmentAuditorPrompt";
 export * from "./schemas/assessmentAiEvaluation";
 export * from "./youtube";
 export * from "./schemas/learningIntel";
+export * from "./schemas/orderzhouseIntegration";

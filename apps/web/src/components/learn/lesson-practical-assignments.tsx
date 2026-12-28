@@ -22,7 +22,7 @@ type Criterion = { key: string; title: string; maxPoints: number; earnedPoints: 
 type Attempt = {
   id: string;
   attemptNo: number;
-  status: "UPLOADED" | "QUEUED" | "EVALUATING" | "PASSED" | "REVISION_REQUIRED" | "PROCESSING_FAILED" | "MANUAL_REVIEW_REQUIRED";
+  status: "UPLOADED" | "QUEUED" | "EVALUATING" | "PASSED" | "REVISION_REQUIRED" | "PROCESSING_FAILED" | "MANUAL_REVIEW_REQUIRED" | "RESUBMISSION_REQUIRED";
   fileName: string | null;
   createdAt: string;
   finalScore: number | null;
@@ -82,14 +82,18 @@ type StudentQualification = {
   tasks: { title: string; required: boolean; passed: boolean; attempts: number; bestScore: number | null }[];
   missingRequired: string[];
   failedRequired: string[];
+  professional?: boolean;
+  lessons?: { required: boolean; total: number; completed: number; satisfied: boolean };
+  finalAssessment?: { required: boolean; passed: boolean };
 };
 
 const QUAL_LABEL: Record<string, { text: string; tone: string }> = {
-  QUALIFIED: { text: "مؤهَّل — اجتزت جميع المهام المطلوبة وتم تأهيلك تلقائيًا", tone: "border-emerald-300 bg-emerald-50 text-emerald-800" },
+  QUALIFIED: { text: "مؤهَّل — استوفيت جميع المتطلبات وتم تأهيلك تلقائيًا", tone: "border-emerald-300 bg-emerald-50 text-emerald-800" },
   IN_PROGRESS: { text: "قيد التقدّم", tone: "border-sky-200 bg-sky-50 text-sky-800" },
   NOT_STARTED: { text: "لم تبدأ متطلبات التأهيل بعد", tone: "border-border bg-muted/40 text-muted-foreground" },
   REVISION_REQUIRED: { text: "مهام تحتاج إلى تعديل", tone: "border-amber-300 bg-amber-50 text-amber-900" },
   MANUAL_REVIEW_REQUIRED: { text: "بانتظار مراجعة بشرية", tone: "border-amber-300 bg-amber-50 text-amber-900" },
+  REVOKED: { text: "تم إلغاء التسجيل في الكورس", tone: "border-red-200 bg-red-50 text-red-800" },
   NOT_QUALIFIED: { text: "غير مؤهَّل حالياً", tone: "border-red-200 bg-red-50 text-red-800" },
 };
 
@@ -112,6 +116,12 @@ function QualificationStatusCard({ courseId, refreshKey }: { courseId: string; r
           المهام الإلزامية المجتازة: {required.filter((t) => t.passed).length} من {required.length}
           {q.failedRequired.length ? ` · تحتاج تعديلاً: ${q.failedRequired.join("، ")}` : ""}
           {q.missingRequired.length ? ` · لم تُسلَّم بعد: ${q.missingRequired.join("، ")}` : ""}
+        </p>
+      ) : null}
+      {q.lessons?.required ? <p className="mt-1">الدروس المطلوبة المكتملة: {q.lessons.completed} من {q.lessons.total}</p> : null}
+      {q.finalAssessment?.required ? (
+        <p className="mt-1">
+          الاختبار النهائي: {q.finalAssessment.passed ? "ناجح" : q.professional ? "لم يُجتز بعد — يُفتح بعد إكمال الدروس والمهام الإلزامية" : "لم يُجتز بعد"}
         </p>
       ) : null}
       <p className="mt-1 opacity-80">التأهيل يعكس متطلبات الكورس المُعدّة فقط، ولا يُصدر شهادة تلقائياً ولا يُعد ضماناً مهنياً.</p>
@@ -390,7 +400,18 @@ function AttemptResult({ attempt: t, passThreshold, compact }: { attempt: Attemp
         <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
         <div>
           <p className="font-bold">{t.status === "PROCESSING_FAILED" ? "تعذّر إكمال التقييم الآلي" : "الحل قيد المراجعة اليدوية"}</p>
-          <p className="text-[0.6875rem]">المحاولة {t.attemptNo} · {date}. هذا خلل تقني ولا يُحتسب رسوبًا. سيراجع فريقنا الحل أو يمكنك إعادة المحاولة لاحقًا.</p>
+          <p className="text-[0.6875rem]">المحاولة {t.attemptNo} · {date}. {t.status === "PROCESSING_FAILED" ? "هذا خلل تقني ولا يُحتسب رسوبًا. يمكنك إعادة رفع الحل لتقييمه من جديد." : "هذا ليس رسوبًا. سيراجع فريقنا الحل."}</p>
+        </div>
+      </div>
+    );
+  }
+  if (t.status === "RESUBMISSION_REQUIRED") {
+    return (
+      <div className="mt-4 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
+        <FileText className="mt-0.5 h-4 w-4 shrink-0" />
+        <div>
+          <p className="font-bold">تعذّر تقييم محتوى هذا الملف — ارفع ملفًا آخر</p>
+          <p className="text-[0.6875rem]">المحاولة {t.attemptNo} · {date}. تأكد أن الملف يفتح ويحتوي نصًا مكتوبًا (وليس صورًا ممسوحة)، ثم أعد رفعه. لا تُحتسب هذه المحاولة رسوبًا ولا تنقص من محاولاتك.</p>
         </div>
       </div>
     );

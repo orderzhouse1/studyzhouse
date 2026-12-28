@@ -165,12 +165,12 @@ export function PracticalCourseManager({ courseId, root }: { courseId: string; r
 }
 
 function QualificationPolicyCard({ courseId }: { courseId: string }) {
-  const [p, setP] = useState({ enabled: false, requireAllRequiredTasks: true, requireLessonQuizzesPassed: false, requireFinalAssessment: false, minAverageScore: null as number | null });
+  const [p, setP] = useState({ enabled: false, requireAllRequiredTasks: true, requireLessonQuizzesPassed: false, requireFinalAssessment: false, requireAllRequiredLessons: false, professionalTrack: false, minAverageScore: null as number | null });
   const [loaded, setLoaded] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   useEffect(() => {
     practicalApi.getPolicy(courseId).then((r) => {
-      if (r) setP({ enabled: r.enabled, requireAllRequiredTasks: r.requireAllRequiredTasks, requireLessonQuizzesPassed: r.requireLessonQuizzesPassed, requireFinalAssessment: r.requireFinalAssessment, minAverageScore: r.minAverageScore });
+      if (r) setP({ enabled: r.enabled, requireAllRequiredTasks: r.requireAllRequiredTasks, requireLessonQuizzesPassed: r.requireLessonQuizzesPassed, requireFinalAssessment: r.requireFinalAssessment, requireAllRequiredLessons: r.requireAllRequiredLessons, professionalTrack: r.professionalTrack, minAverageScore: r.minAverageScore });
       setLoaded(true);
     });
   }, [courseId]);
@@ -182,9 +182,11 @@ function QualificationPolicyCard({ courseId }: { courseId: string }) {
       setMsg(e instanceof Error ? e.message : "تعذّر الحفظ.");
     }
   }
+  // The professional track always requires these, so they show as on and cannot be switched off.
+  const implied = new Set<keyof typeof p>(["requireAllRequiredLessons", "requireAllRequiredTasks", "requireFinalAssessment"]);
   const box = (k: keyof typeof p, label: string) => (
     <label className="flex items-center gap-2 text-xs">
-      <input type="checkbox" checked={Boolean(p[k])} onChange={(e) => setP({ ...p, [k]: e.target.checked })} className="h-4 w-4 accent-[hsl(var(--primary))]" />
+      <input type="checkbox" checked={Boolean(p[k]) || (p.professionalTrack && implied.has(k))} disabled={p.professionalTrack && implied.has(k)} onChange={(e) => setP({ ...p, [k]: e.target.checked })} className="h-4 w-4 accent-[hsl(var(--primary))]" />
       {label}
     </label>
   );
@@ -196,6 +198,13 @@ function QualificationPolicyCard({ courseId }: { courseId: string }) {
       ) : (
         <>
           {box("enabled", "تفعيل التأهيل لهذا الكورس")}
+          {box("professionalTrack", "مسار مهني تلقائي بالكامل")}
+          {p.professionalTrack ? (
+            <p className="rounded-lg bg-amber-50 p-2 text-[0.625rem] leading-relaxed text-amber-900">
+              يتطلب تسجيلًا نشطًا، وإكمال الدروس المطلوبة، واجتياز كل المهام الإلزامية بتقييم آلي حقيقي، ثم اختبارًا نهائيًا يُصحَّح تلقائيًا. يبقى الاختبار النهائي مقفلًا حتى تكتمل المتطلبات السابقة، ولا تُعتمد النتائج التجريبية أو القبول اليدوي.
+            </p>
+          ) : null}
+          {box("requireAllRequiredLessons", "إكمال جميع الدروس المطلوبة")}
           {box("requireAllRequiredTasks", "اجتياز جميع المهام الإلزامية")}
           {box("requireLessonQuizzesPassed", "اجتياز اختبارات الدروس المفعّلة")}
           {box("requireFinalAssessment", "اجتياز التقييم النهائي")}

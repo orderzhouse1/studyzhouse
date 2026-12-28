@@ -145,6 +145,7 @@ export const QUALIFICATION_STATUSES = [
   "REVISION_REQUIRED",
   "QUALIFIED",
   "MANUAL_REVIEW_REQUIRED",
+  "REVOKED",
 ] as const;
 export type QualificationStatus = (typeof QUALIFICATION_STATUSES)[number];
 
@@ -153,6 +154,10 @@ export const qualificationPolicySchema = z.object({
   requireAllRequiredTasks: z.boolean().default(true),
   requireLessonQuizzesPassed: z.boolean().default(false),
   requireFinalAssessment: z.boolean().default(false),
+  /** Omitted by older clients: the stored value is then kept unchanged. */
+  requireAllRequiredLessons: z.boolean().optional(),
+  /** Strict automatic track: implies lessons, tasks and an auto-graded final, with real AI evidence only. */
+  professionalTrack: z.boolean().optional(),
   minAverageScore: z.number().int().min(0).max(100).nullable().default(null),
   notes: z.string().max(4000).nullable().optional(),
 });

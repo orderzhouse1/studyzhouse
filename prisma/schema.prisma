@@ -557,9 +557,10 @@ model ActivationCode {
   createdAt   DateTime             @default(now())
   updatedAt   DateTime             @updatedAt
 
-  course      Course           @relation(fields: [courseId], references: [id], onDelete: Cascade)
-  createdBy   User             @relation(fields: [createdById], references: [id])
-  redemptions CodeRedemption[]
+  course           Course                      @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  createdBy        User                        @relation(fields: [createdById], references: [id])
+  redemptions      CodeRedemption[]
+  integrationGrant IntegrationActivationGrant?
 }
 
 model CodeRedemption {
@@ -981,6 +982,8 @@ model AssessmentAttempt {
    */
   score         Int?
   passed        Boolean?
+  /// ADMIN_OVERRIDE results never count as professional qualification evidence.
+  gradingSource AssessmentGradingSource @default(AUTO)
   createdAt     DateTime                @default(now())
   updatedAt     DateTime                @updatedAt
 
@@ -1766,6 +1769,25 @@ enum PracticalSubmissionStatus {
   REVISION_REQUIRED
   PROCESSING_FAILED
   MANUAL_REVIEW_REQUIRED
+  /// Professional track: the document itself is unusable (unreadable / refused). Attempt not consumed; student uploads a new file.
+  RESUBMISSION_REQUIRED
+}
+
+enum AssessmentGradingSource {
+  AUTO
+  ADMIN_OVERRIDE
+}
+
+enum ExternalLinkStatus {
+  PENDING
+  ACTIVE
+  ENDED
+}
+
+enum IntegrationDeliveryStatus {
+  PENDING
+  DELIVERED
+  DEAD
 }
 
 enum EvaluationJobStatus {
@@ -1966,6 +1988,9 @@ model CourseQualificationPolicy {
   requireAllRequiredTasks    Boolean  @default(true)
   requireLessonQuizzesPassed Boolean  @default(false)
   requireFinalAssessment     Boolean  @default(false)
+  requireAllRequiredLessons  Boolean  @default(false)
+  /// Strict, fully automatic track (OrderzHouse): lessons + tasks + auto-graded final, real AI evidence only.
+  professionalTrack          Boolean  @default(false)
   minAverageScore            Int?
   notes                      String?
   updatedById                String?
@@ -1987,4 +2012,97 @@ model QualificationDecision {
   createdAt  DateTime @default(now())
 
   @@index([studentId, courseId, createdAt])
+}
+
+/// Immutable snapshot of what a professional track required at a point in time.
+model QualificationPolicyVersion {
+  id               String   @id @default(cuid())
+  courseId         String
+  version          Int
+  requirementsHash String
+  requirementsJson Json
+  createdAt        DateTime @default(now())
+
+  @@unique([courseId, version])
+}
+
+/// Confirmed identity link to an external platform. Never derived from email.
+model ExternalAccountLink {
+  id               String             @id @default(cuid())
+  provider         String             @default("ORDERZHOUSE")
+  /// Opaque identifier minted by OrderzHouse.
+  linkId           String             @unique
+  /// Opaque OrderzHouse subject (orderzSubjectId).
+  subjectId        String
+  /// Optional masked label OrderzHouse asks us to show on the confirmation page.
+  subjectLabel     String?
+  /// StudyzHouse user id; no FK so the link and its history survive hard deletion.
+  studentId        String?
+  status           ExternalLinkStatus @default(PENDING)
+  /// Non-null only while ACTIVE: enforce one active link per subject and per student.
+  activeSubjectKey String?            @unique
+  activeStudentKey String?            @unique
+  confirmedAt      DateTime?
+  endedAt          DateTime?
+  endReason        String?
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+
+  grants IntegrationActivationGrant[]
+  events IntegrationQualificationEvent[]
+
+  @@index([subjectId])
+  @@index([studentId, status])
+}
+
+/// Short-lived single-use grant. Wraps the existing ActivationCode (which enforces single use and expiry).
+model IntegrationActivationGrant {
+  id               String    @id @default(cuid())
+  linkRefId        String
+  courseId         String
+  idempotencyKey   String    @unique
+  requestHash      String
+  activationCodeId String    @unique
+  expiresAt        DateTime
+  consumedAt       DateTime?
+  /// REDEEMED | ALREADY_ENROLLED
+  outcome          String?
+  createdAt        DateTime  @default(now())
+
+  link           ExternalAccountLink @relation(fields: [linkRefId], references: [id], onDelete: Cascade)
+  activationCode ActivationCode      @relation(fields: [activationCodeId], references: [id], onDelete: Cascade)
+
+  @@index([linkRefId, courseId])
+}
+
+/// One row per qualification snapshot revision; also the outbox row for delivering it.
+model IntegrationQualificationEvent {
+  id            String                    @id @default(cuid())
+  eventId       String                    @unique
+  linkRefId     String
+  courseId      String
+  revision      Int
+  stateHash     String
+  payload       Json
+  status        IntegrationDeliveryStatus @default(PENDING)
+  attempts      Int                       @default(0)
+  nextAttemptAt DateTime                  @default(now())
+  lockedAt      DateTime?
+  lockedBy      String?
+  lastError     String?
+  deliveredAt   DateTime?
+  createdAt     DateTime                  @default(now())
+
+  link ExternalAccountLink @relation(fields: [linkRefId], references: [id], onDelete: Cascade)
+
+  @@unique([linkRefId, courseId, revision])
+  @@index([status, nextAttemptAt])
+}
+
+/// Replay protection for signed inbound requests.
+model IntegrationNonce {
+  key       String   @id
+  expiresAt DateTime
+
+  @@index([expiresAt])
 }

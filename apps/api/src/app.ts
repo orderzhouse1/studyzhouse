@@ -44,8 +44,19 @@ export function createApp(): Express {
   // Small JSON limit for high-frequency telemetry; uploads (base64 data URLs) keep the larger limit.
   const telemetryJson = express.json({ limit: "256kb" });
   const defaultJson = express.json({ limit: "28mb" });
+  // Signed server-to-server requests: keep the exact bytes, the signature covers them.
+  const integrationJson = express.json({
+    limit: "64kb",
+    verify: (req, _res, buf) => {
+      (req as { rawBody?: Buffer }).rawBody = buf;
+    },
+  });
   app.use((req, res, next) =>
-    (req.path.startsWith("/api/v1/student/telemetry/") ? telemetryJson : defaultJson)(req, res, next),
+    (req.path.startsWith("/api/v1/integrations/")
+      ? integrationJson
+      : req.path.startsWith("/api/v1/student/telemetry/")
+        ? telemetryJson
+        : defaultJson)(req, res, next),
   );
   app.use(cookieParser());
 

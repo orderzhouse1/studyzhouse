@@ -89,6 +89,8 @@ studentLearningIntelRouter.get(
       missingRequired: q.missingRequired,
       failedRequired: q.failedRequired,
       finalAssessment: q.finalAssessment,
+      lessons: q.lessons,
+      professional: !!q.policy?.professionalTrack,
     });
   }),
 );

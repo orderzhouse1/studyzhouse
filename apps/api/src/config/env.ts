@@ -36,6 +36,8 @@ const envSchema = z.object({
   APPLE_IAP_KEY_ID: z.string().min(1).optional(),
   APPLE_IAP_PRIVATE_KEY: z.string().min(1).optional(),
   APPLE_IAP_ENVIRONMENT: z.enum(["sandbox", "production"]).optional(),
+  /** OrderzHouse integration: read by lib/orderzhouseConfig.ts, off unless explicitly enabled and complete. */
+  ORDERZHOUSE_INTEGRATION_ENABLED: z.enum(["true", "false"]).optional(),
 });
 
 export type Env = z.infer<typeof envSchema>;
