@@ -62,6 +62,24 @@ suite("Professional automatic qualification (TEST_DATABASE_URL)", () => {
       expect(await w.events(s.id, c.id, "QUALIFICATION_ACHIEVED")).toBe(1);
     });
 
+    it.each([[79, "IN_PROGRESS"], [80, "QUALIFIED"]] as const)("a final score of %i gives %s", async (points, expected) => {
+      const c = await w.course({ approve: false });
+      const first = c.final!.questions[0]!;
+      await prisma.assessmentQuestion.update({ where: { id: first.id }, data: { points } });
+      const second = await prisma.assessmentQuestion.create({ data: { assessmentId: c.final!.id, questionText: "س٢", questionType: "TRUE_FALSE", points: 100 - points, sortOrder: 1, choices: { create: [{ choiceText: "صح", isCorrect: true, sortOrder: 0 }, { choiceText: "خطأ", isCorrect: false, sortOrder: 1 }] } }, include: { choices: true } });
+      await w.approve(c.id);
+      const s = await w.student(`boundary-${points}`, c);
+      await w.finishLessons(s, c);
+      for (const a of c.assignments) await w.submit(s, a.id, w.pass(81));
+      const d = (await w.startFinal(s, c)).body.data;
+      const attemptId = d.attemptId ?? d.attempt?.id ?? d.attempt?.attemptId;
+      const pick = (q: { id: string; choices: { id: string; isCorrect: boolean }[] }, right: boolean) => ({ questionId: q.id, selectedChoiceIds: [q.choices.find((x) => x.isCorrect === right)!.id] });
+      const r = await s.agent.post(`${base}/student/assessment-attempts/${attemptId}/submit`).set("Origin", "http://localhost:3000").send({ answers: [pick(first, true), pick(second, false)] });
+      expect(r.status).toBe(200);
+      expect((await prisma.assessmentAttempt.findUniqueOrThrow({ where: { id: attemptId } })).score).toBe(points);
+      expect(await status(s.id, c.id)).toBe(expected);
+    });
+
     it("an administrative final-access exception does not open a professional final", async () => {
       const c = await w.course();
       const s = await w.student("override", c);
