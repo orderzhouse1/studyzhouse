@@ -1,0 +1,57 @@
+# Isolated staging: own project, network, database, volumes and secrets. Shares nothing with production.
+# Run through ./setup.sh. All ports are local only; nginx publishes the site over HTTPS.
+name: studyzhouse-staging
+
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: staging
+      POSTGRES_DB: studyzhouse_staging
+      POSTGRES_PASSWORD: ${STAGING_DB_PASSWORD:?run setup.sh}
+    volumes: [db:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U staging -d studyzhouse_staging"]
+      interval: 5s
+      retries: 20
+    mem_limit: 512m
+
+  api:
+    build: { context: ../.., dockerfile: apps/api/Dockerfile }
+    image: studyzhouse-staging-api
+    restart: unless-stopped
+    depends_on: { db: { condition: service_healthy } }
+    ports: ["127.0.0.1:3111:4000"]
+    env_file: [.env]
+    environment:
+      # "production" forbids the mock evaluator, and staging must never pay for AI grading. Mock results are marked
+      # as such and never count toward qualification.
+      NODE_ENV: development
+      PRACTICAL_AI_PROVIDER: mock
+      QUALIFICATION_ALLOW_MOCK_EVIDENCE: "false"
+      API_PORT: 4000
+      CLIENT_ORIGIN: https://${STAGING_HOST:?run setup.sh}
+      DATABASE_URL: postgresql://staging:${STAGING_DB_PASSWORD}@db:5432/studyzhouse_staging
+      UPLOAD_PROVIDER: local
+      PRIVATE_STORAGE_DIR: /app/apps/api/private/practical
+      ORDERZHOUSE_ENVIRONMENT: staging
+      ORDERZHOUSE_GRANT_ISSUER_USER_ID: cstagingissuer
+    volumes: [private:/app/apps/api/private/practical]
+    mem_limit: 1g
+
+  web:
+    build: { context: ../.., dockerfile: apps/web/Dockerfile }
+    image: studyzhouse-staging-web
+    restart: unless-stopped
+    depends_on: [api]
+    ports: ["127.0.0.1:3101:3000"]
+    environment:
+      NODE_ENV: production
+      API_INTERNAL_URL: http://api:4000
+      NEXT_PUBLIC_APP_URL: https://${STAGING_HOST}
+    mem_limit: 1g
+
+volumes:
+  db:
+  private:

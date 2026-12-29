@@ -96,7 +96,7 @@ export function OrderzhouseLinksSupport(): React.ReactElement {
               </div>
               {l.lastEvent ? (
                 <p className="text-xs text-muted-foreground">
-                  آخر حالة أُرسلت: {QUALIFICATION[l.lastEvent.qualificationStatus ?? ""] ?? "غير معروفة"} (مراجعة {l.lastEvent.revision}، {DELIVERY[l.lastEvent.delivery]}
+                  آخر حالة مسجّلة: {QUALIFICATION[l.lastEvent.qualificationStatus ?? ""] ?? "غير معروفة"} (مراجعة {l.lastEvent.revision}، {DELIVERY[l.lastEvent.delivery]}
                   {l.lastEvent.delivery !== "DELIVERED" && l.lastEvent.lastError ? `، آخر خطأ: ${l.lastEvent.lastError}` : ""})
                 </p>
               ) : null}

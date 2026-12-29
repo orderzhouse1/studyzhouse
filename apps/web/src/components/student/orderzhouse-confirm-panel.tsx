@@ -100,7 +100,7 @@ export function OrderzhouseConfirmPanel(): React.ReactElement {
 
   const expiresAt = consent?.confirmationExpiresAt ?? link?.confirmationExpiresAt;
   return (
-    <div className={cn("pb-16", STUDENT_CONTENT_PAD)}>
+    <div className={cn("pb-16 pt-[7.5rem] md:pt-0", STUDENT_CONTENT_PAD)}>
       <div className="mx-auto w-full max-w-2xl space-y-6 py-6 md:py-8">
         <header className="space-y-2 text-center">
           <h1 className="text-2xl font-bold text-heading sm:text-3xl">ربط حسابك بـ OrderzHouse</h1>

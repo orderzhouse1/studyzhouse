@@ -13,8 +13,9 @@ export type SignedRequest = Request & { integrationKeyId?: string };
 
 /** First gate, before the body is even read. */
 export const requireIntegrationEnabled: RequestHandler = (req, _res, next) => {
-  if (!orderzhouseConfig()) return next(new AppError("INTEGRATION_DISABLED", "Not available.", 404));
-  if (process.env.NODE_ENV === "production" && !req.secure) return next(new AppError("HTTPS_REQUIRED", "HTTPS is required.", 403));
+  const config = orderzhouseConfig();
+  if (!config) return next(new AppError("INTEGRATION_DISABLED", "Not available.", 404));
+  if (config.environment !== "local" && !req.secure) return next(new AppError("HTTPS_REQUIRED", "HTTPS is required.", 403));
   next();
 };
 

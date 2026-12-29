@@ -1,2 +1,3 @@
 # Frozen shared contract: exact bytes are checksummed.
 docs/integrations/orderzhouse-v1/contract/** -text
+deploy/staging/** text eol=lf

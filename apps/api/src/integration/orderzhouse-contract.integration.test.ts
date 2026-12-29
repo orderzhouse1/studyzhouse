@@ -80,6 +80,8 @@ describe("Frozen contract package V1-U1", () => {
   });
 });
 
+/** What the HTTPS proxy in front of the API adds. */
+const TLS = { "X-Forwarded-Proto": "https" };
 const suite = hasIntegrationTestDatabase() ? describe : describe.skip;
 suite("OrderzHouse endpoints: transport and authentication (real HTTP)", () => {
   let t: Awaited<ReturnType<typeof startPeer>>;
@@ -120,7 +122,7 @@ suite("OrderzHouse endpoints: transport and authentication (real HTTP)", () => {
       orderzhouseErrorSchema.parse(x.body);
       return `${x.status} ${x.body.error.code}`;
     };
-    expect(await code(request(t.app).get(L))).toBe("401 INVALID_SIGNATURE");
+    expect(await code(request(t.app).get(L).set(TLS))).toBe("401 INVALID_SIGNATURE");
     expect(await code(t.call("get", L, undefined, { key: { ...IN, secret: OUT.secret } }))).toBe("401 INVALID_SIGNATURE");
     expect(await code(t.call("get", L, undefined, { key: OUT }))).toBe("401 INVALID_SIGNATURE");
     expect(await code(t.call("get", L, undefined, { signedPath: L.replace("/api/v1", "") }))).toBe("401 INVALID_SIGNATURE"); // stripped prefix
@@ -130,20 +132,24 @@ suite("OrderzHouse endpoints: transport and authentication (real HTTP)", () => {
     const b = t.grantBody("course_x");
     expect(await code(t.call("post", `${P}/activation-grants`, b, { sentBody: JSON.stringify({ ...b, courseId: "course_y" }) }))).toBe("401 INVALID_SIGNATURE");
     const h = signedHeaders(IN, { method: "GET", path: L, body: "" });
-    expect(await code(request(t.app).get(L).set(h))).toBe("404 LINK_NOT_FOUND");
-    expect(await code(request(t.app).get(L).set(h))).toBe("401 REPLAYED_REQUEST");
+    expect(await code(request(t.app).get(L).set({ ...TLS, ...h }))).toBe("404 LINK_NOT_FOUND");
+    expect(await code(request(t.app).get(L).set({ ...TLS, ...h }))).toBe("401 REPLAYED_REQUEST");
     // An invalid request must not burn the nonce of a valid one.
     const h2 = signedHeaders(IN, { method: "GET", path: L, body: "" });
-    expect(await code(request(t.app).get(L).set({ ...h2, "x-integration-signature": `v1=${"0".repeat(64)}` }))).toBe("401 INVALID_SIGNATURE");
-    expect(await code(request(t.app).get(L).set(h2))).toBe("404 LINK_NOT_FOUND");
+    expect(await code(request(t.app).get(L).set({ ...TLS, ...h2, "x-integration-signature": `v1=${"0".repeat(64)}` }))).toBe("401 INVALID_SIGNATURE");
+    expect(await code(request(t.app).get(L).set({ ...TLS, ...h2 }))).toBe("404 LINK_NOT_FOUND");
     expect(await t.prisma.externalAccountLink.count({ where: { linkId: b.linkId } })).toBe(0);
+  });
+
+  it("refuses plain HTTP outside a local environment", async () => {
+    expect((await t.call("get", L, undefined, { headers: { "X-Forwarded-Proto": "http" } })).body.error.code).toBe("HTTPS_REQUIRED");
   });
 
   it("accepts one spelling of a path only, and no body on GET", async () => {
     for (const p of [`${L}/`, `${L}?x=1`, L.replace("links", "%6cinks"), L.replace("/links", "//links")]) expect((await t.call("get", p)).status, p).toBe(401);
     expect((await t.call("get", L.replace("orderzhouse/v1", "OrderzHouse/v1"))).status).not.toBe(200);
     const raw = "{}";
-    expect((await request(t.app).get(L).set({ ...signedHeaders(IN, { method: "GET", path: L, body: raw }), "Content-Type": "application/json" }).send(raw)).body.error.code).toBe("VALIDATION_ERROR");
+    expect((await request(t.app).get(L).set({ ...TLS, ...signedHeaders(IN, { method: "GET", path: L, body: raw }), "Content-Type": "application/json" }).send(raw)).body.error.code).toBe("VALIDATION_ERROR");
     expect((await t.call("get", `${P}/links/NOT-A-UUID`)).body.error.code).toBe("VALIDATION_ERROR");
     expect((await t.call("get", `${P}/unknown`)).status).toBe(404);
   });
@@ -169,7 +175,7 @@ suite("OrderzHouse endpoints: transport and authentication (real HTTP)", () => {
     expect(big.status).toBe(413);
     orderzhouseErrorSchema.parse(big.body);
     const bad = Buffer.from([0x7b, 0x22, 0xff, 0x22, 0x3a, 0x31, 0x7d]);
-    const r = await request(t.app).post(url).set({ ...signedHeaders(IN, { method: "POST", path: url, body: bad }), "Content-Type": "application/json" }).serialize((x) => x).send(bad as never);
+    const r = await request(t.app).post(url).set({ ...TLS, ...signedHeaders(IN, { method: "POST", path: url, body: bad }), "Content-Type": "application/json" }).serialize((x) => x).send(bad as never);
     expect(r.body.error.code).toBe("VALIDATION_ERROR");
   });
 });

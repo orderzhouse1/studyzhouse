@@ -471,7 +471,7 @@ export const getPolicyVersionState = async (courseId: string, db: Db = prisma) =
  * Freeze the present requirements as the next numbered version. Versions are created here only, by a named person,
  * and never changed. Learners already pinned to an earlier version keep it.
  */
-export async function approvePolicyVersion(courseId: string, note: string, actorId: string, req: Request): Promise<PolicyVersionState> {
+export async function approvePolicyVersion(courseId: string, note: string, actorId: string, req?: Request): Promise<PolicyVersionState> {
   const result = await prisma.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`qualpolicy:${courseId}`}))`;
     const { state, frozen, hash } = await policyVersionState(courseId, tx);

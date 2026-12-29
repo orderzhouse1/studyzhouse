@@ -37,7 +37,7 @@ export async function startPeer() {
   /** A signed HTTP request. `path` is the exact external path. */
   const call = (method: "get" | "post", path: string, body?: Record<string, unknown>, o: CallOpts = {}) => {
     const raw = body === undefined ? "" : JSON.stringify(body);
-    const r = request(app)[method](path).set({ ...signedHeaders(o.key ?? IN, { method, path: o.signedPath ?? path, body: raw }, o.now), ...o.headers });
+    const r = request(app)[method](path).set({ "X-Forwarded-Proto": "https", ...signedHeaders(o.key ?? IN, { method, path: o.signedPath ?? path, body: raw }, o.now), ...o.headers });
     const idem = o.idem === undefined ? (body?.operationId ?? body?.grantId) : o.idem;
     if (body !== undefined && idem) r.set("Idempotency-Key", String(idem));
     return body === undefined ? r : r.set("Content-Type", "application/json").send(o.sentBody ?? raw);
