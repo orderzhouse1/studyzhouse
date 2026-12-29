@@ -415,6 +415,10 @@ export function LearnCourseClient({
                   startSeconds={videoStartSeconds}
                   lessonId={d.currentLesson.id}
                 />
+              ) : d.currentLesson.description ? (
+                <article className="mx-auto w-full max-w-2xl whitespace-pre-line px-2 py-4 text-base leading-loose text-foreground sm:px-4">
+                  {d.currentLesson.description}
+                </article>
               ) : (
                 <div className="mx-auto flex aspect-video w-full max-w-2xl flex-col items-center justify-center gap-2 rounded-lg bg-muted/40 px-4 text-center">
                   <PlayCircle className="h-10 w-10 text-muted-foreground/40" />
@@ -518,8 +522,12 @@ export function LearnCourseClient({
                   </span>
                 ) : null}
               </div>
-              {d.currentLesson.description ? (
-                <p className="mt-2.5 text-sm leading-relaxed text-muted-foreground">
+              {!vid && d.currentLesson.description ? (
+                <p className="mt-2.5 text-sm text-muted-foreground">
+                  درس مقروء. اقرأ النص أعلاه ثم أجب عن الاختبار القصير.
+                </p>
+              ) : d.currentLesson.description ? (
+                <p className="mt-2.5 whitespace-pre-line text-sm leading-relaxed text-muted-foreground">
                   {d.currentLesson.description}
                 </p>
               ) : (
