@@ -1,6 +1,6 @@
 import { flushDirtySummaries, purgeOldTelemetry } from "../services/learningTelemetry.service.js";
 import { runEvaluationBatch } from "../services/practicalAssignment.service.js";
-import { deliverDueEvents, reconcileOrderzhouse } from "../services/orderzhouseIntegration.service.js";
+import { cleanupOrderzhouse, deliverDueEvents, reconcileOrderzhouse } from "../services/orderzhouseIntegration.service.js";
 import { reconcileQualifications } from "../services/qualification.service.js";
 
 /**
@@ -40,6 +40,9 @@ export function startLearningIntelWorker(env = process.env): () => void {
   const integrationTick = guard("orderzhouse reconcile", reconcileOrderzhouse);
 
   timers.push(setInterval(outboxTick, 5000));
+  timers.push(setInterval(guard("orderzhouse cleanup", cleanupOrderzhouse), 60_000));
+  // Also shortly after a restart: the hourly timer alone would skip frequent deployments.
+  timers.push(setTimeout(integrationTick, 60_000));
   timers.push(setInterval(integrationTick, 60 * 60_000));
   timers.push(setInterval(qualificationTick, Number(env.QUALIFICATION_RECONCILE_MS) || 10 * 60_000));
   timers.push(setInterval(evalTick, Number(env.PRACTICAL_WORKER_INTERVAL_MS) || 5000));

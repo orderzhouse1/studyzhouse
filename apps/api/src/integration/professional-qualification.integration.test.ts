@@ -74,7 +74,7 @@ suite("Professional automatic qualification (TEST_DATABASE_URL)", () => {
       const s = await w.student("lesson", c);
       await w.qualify(s, c);
       expect(await status(s.id, c.id)).toBe("QUALIFIED");
-      await prisma.lessonProgress.updateMany({ where: { enrollmentId: s.enrollmentId, lessonId: c.lessons[1]!.id }, data: { isCompleted: false } });
+      await prisma.lessonProgress.updateMany({ where: { enrollmentId: s.enrollmentId, lessonId: c.lessons[1]!.id }, data: { isCompleted: false, evidenceVerifiedAt: null } });
       expect(await status(s.id, c.id)).toBe("IN_PROGRESS");
     });
 
@@ -99,12 +99,12 @@ suite("Professional automatic qualification (TEST_DATABASE_URL)", () => {
 
     it("policy versions change only when requirements change", async () => {
       const c = await w.course();
-      const v = () => prisma.$transaction((tx) => q.ensurePolicyVersion(c.id, tx));
-      expect(await v()).toBe(1);
-      expect(await v()).toBe(1);
+      const v = () => w.approve(c.id);
+      expect(await v()).toBe(1); // approving again without a change creates nothing
       await prisma.course.update({ where: { id: c.id }, data: { title: "renamed" } });
       expect(await v()).toBe(1);
       await prisma.assessment.update({ where: { id: c.final!.id }, data: { passingScore: 85 } });
+      expect(await q.getPolicyVersionState(c.id)).toMatchObject({ approvedVersion: 1, matchesApproved: false }); // an edit alone approves nothing
       expect(await v()).toBe(2);
       await prisma.lesson.update({ where: { id: c.lessons[1]!.id }, data: { isRequired: false } });
       expect(await Promise.all([v(), v(), v()])).toEqual([3, 3, 3]);
@@ -112,7 +112,7 @@ suite("Professional automatic qualification (TEST_DATABASE_URL)", () => {
   });
 
   describe("enrollment validity", () => {
-    it("revoking a completed professional enrollment removes qualification; restoring it brings it back", async () => {
+    it("revoking a completed professional enrollment removes qualification; restoring it needs completely new evidence", async () => {
       const c = await w.course();
       const s = await w.student("revoke", c);
       await w.qualify(s, c);
@@ -123,6 +123,14 @@ suite("Professional automatic qualification (TEST_DATABASE_URL)", () => {
       expect((await s.agent.get(`${base}/student/courses/${c.id}/qualification`)).status).toBe(403);
       const again = await w.adminAgent.post(`${base}/admin/students/${s.id}/enrollments`).set("Origin", ORIGIN).send({ courseId: c.id });
       expect(again.status).toBe(200);
+      // Whatever path restores it, the old evidence stays for audit and proves nothing.
+      expect(await status(s.id, c.id)).toBe("NOT_STARTED");
+      expect(await prisma.practicalSubmission.count({ where: { studentId: s.id, status: "PASSED" } })).toBe(2);
+      expect((await w.startFinal(s, c)).status).toBe(403);
+      await w.finishLessons(s, c);
+      for (const a of c.assignments) expect((await w.submit(s, a.id, w.pass())).result).toBe("PASSED");
+      expect(await status(s.id, c.id)).toBe("IN_PROGRESS"); // the old final does not count either
+      expect((await w.takeFinal(s, c)).status).toBe(200);
       expect(await status(s.id, c.id)).toBe("QUALIFIED");
       expect(await w.events(s.id, c.id, "QUALIFICATION_ACHIEVED")).toBe(2);
     });
@@ -157,21 +165,85 @@ suite("Professional automatic qualification (TEST_DATABASE_URL)", () => {
     });
   });
 
+  describe("lesson evidence", () => {
+    it("buttons, administrators, skipping and hidden or partial playback do not complete a professional lesson", async () => {
+      const c = await w.course();
+      const s = await w.student("lesson-evidence", c);
+      const [a, b] = c.lessons as [typeof c.lessons[number], typeof c.lessons[number]];
+      const done = async () => (await q.getQualification(s.id, c.id)).lessons.completed;
+      const press = () => s.agent.post(`${base}/student/lessons/${a.id}/complete`).set("Origin", ORIGIN);
+      expect((await press()).body.error.code).toBe("LESSON_NOT_WATCHED");
+      expect((await w.watch(s, a, { end: 40, wallClockSeconds: 40 })).status).toBe(202); // 67 %
+      expect((await press()).body.error.code).toBe("LESSON_NOT_WATCHED");
+      await w.watch(s, a, { wallClockSeconds: 2 }); // 60 seconds of video in 2 seconds
+      expect(await done()).toBe(0);
+      await prisma.lessonProgress.upsert({ where: { enrollmentId_lessonId: { enrollmentId: s.enrollmentId, lessonId: b.id } }, create: { enrollmentId: s.enrollmentId, studentId: s.id, courseId: c.id, lessonId: b.id, isCompleted: true, adminCompleted: true }, update: {} });
+      expect(await done()).toBe(0);
+      await w.watch(s, a, { start: 38, wallClockSeconds: 22 }); // the missing part
+      expect((await press()).status).toBe(200);
+      expect(await done()).toBe(1);
+    });
+
+    it("an ordinary course still completes with the button", async () => {
+      const c = await w.course({ professional: false, policy: { professionalTrack: false } });
+      const s = await w.student("ordinary-button", c);
+      expect((await s.agent.post(`${base}/student/lessons/${c.lessons[0]!.id}/complete`).set("Origin", ORIGIN)).status).toBe(200);
+    });
+  });
+
+  describe("retries (professional)", () => {
+    it("used-up attempts reopen after the cooldown; ordinary courses stay limited", async () => {
+      const c = await w.course({ tasks: 1, maxAttempts: 2 });
+      await prisma.practicalAssignment.update({ where: { id: c.assignments[0]!.id }, data: { maxAttempts: 1 } });
+      const s = await w.student("cooldown", c);
+      await w.finishLessons(s, c);
+      expect((await w.submit(s, c.assignments[0]!.id, w.pass(50))).result).toBe("REVISION_REQUIRED");
+      expect((await w.submit(s, c.assignments[0]!.id, w.pass(90))).http.body.error.code).toBe("ATTEMPTS_EXHAUSTED");
+      const day = new Date(Date.now() - 25 * 3_600_000);
+      await prisma.practicalSubmission.updateMany({ where: { studentId: s.id }, data: { createdAt: day } });
+      expect((await w.submit(s, c.assignments[0]!.id, w.pass(90))).result).toBe("PASSED");
+
+      for (const _ of [1, 2]) expect((await w.takeFinal(s, c, false)).status).toBe(200);
+      expect((await w.startFinal(s, c)).body.error.code).toBe("ATTEMPTS_EXHAUSTED");
+      await prisma.assessmentAttempt.updateMany({ where: { studentId: s.id }, data: { startedAt: day, submittedAt: day } });
+      expect((await w.takeFinal(s, c)).status).toBe(200);
+      expect(await status(s.id, c.id)).toBe("QUALIFIED");
+      expect(await prisma.assessmentAttempt.count({ where: { studentId: s.id } })).toBe(3); // history kept
+
+      const o = await w.course({ tasks: 0, professional: false, policy: null, maxAttempts: 1 });
+      const t = await w.student("no-cooldown", o);
+      await w.finishLessons(t, o);
+      await w.takeFinal(t, o, false);
+      await prisma.assessmentAttempt.updateMany({ where: { studentId: t.id }, data: { startedAt: day, submittedAt: day } });
+      expect((await w.startFinal(t, o)).body.error.code).toBe("ATTEMPTS_EXHAUSTED");
+    });
+
+    it("one attempt sent twice at the same time is graded once", async () => {
+      const c = await w.course({ tasks: 1 });
+      const s = await w.student("double", c);
+      await w.finishLessons(s, c);
+      await w.submit(s, c.assignments[0]!.id, w.pass());
+      const start = await w.startFinal(s, c);
+      const attemptId = start.body.data.attemptId ?? start.body.data.attempt?.id ?? start.body.data.attempt?.attemptId;
+      const question = c.final!.questions[0]!;
+      const send = () => s.agent.post(`${base}/student/assessment-attempts/${attemptId}/submit`).set("Origin", ORIGIN).send({ answers: [{ questionId: question.id, selectedChoiceIds: [question.choices[0]!.id] }] });
+      const codes = (await Promise.all([send(), send(), send()])).map((r) => r.status);
+      expect(codes.filter((x) => x === 200)).toHaveLength(1);
+    });
+  });
+
   describe("evidence", () => {
-    it("mock evaluations never qualify unless a non-production environment opts in", async () => {
+    it("mock evaluations never qualify, in any environment", async () => {
       const c = await w.course({ tasks: 1 });
       const s = await w.student("mock", c);
       await w.finishLessons(s, c);
       expect((await w.submit(s, c.assignments[0]!.id, fixtureProvider(() => aiResult(95), true))).result).toBe("PASSED");
       expect((await q.getQualification(s.id, c.id)).tasks[0]!.passed).toBe(false);
       expect((await w.startFinal(s, c)).status).toBe(403);
-      process.env.QUALIFICATION_ALLOW_MOCK_EVIDENCE = "true";
+      process.env.QUALIFICATION_ALLOW_MOCK_EVIDENCE = "true"; // no switch opens the professional track to mock results
       try {
-        expect((await q.getQualification(s.id, c.id)).tasks[0]).toMatchObject({ passed: true, mockEvidence: true });
-        process.env.NODE_ENV = "production";
-        expect((await q.getQualification(s.id, c.id)).tasks[0]!.passed).toBe(false);
+        expect((await q.getQualification(s.id, c.id)).tasks[0]).toMatchObject({ passed: false, mockEvidence: false });
       } finally {
-        process.env.NODE_ENV = "test";
         delete process.env.QUALIFICATION_ALLOW_MOCK_EVIDENCE;
       }
       // The mock pass does not trap the student: a real evaluation is still possible.

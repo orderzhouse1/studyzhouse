@@ -28,7 +28,8 @@ import { AppError } from "../lib/AppError.js";
 import { prisma } from "../lib/prisma.js";
 import { ensureCertificateAfterCourseCompletion } from "./certificate.service.js";
 import { assertStudentEnrollmentForPublishedCourse } from "./studentLearning.service.js";
-import { isProfessionalCourse, professionalFinalLockReason, syncAutomaticQualificationSafe } from "./qualification.service.js";
+import { isProfessionalCourse, professionalAttemptRules, professionalFinalLockReason, syncAutomaticQualificationSafe } from "./qualification.service.js";
+import { attemptWindow, retryAtText } from "../lib/attemptWindow.js";
 import { studentCourseWhere } from "../lib/qaPrivateCourses.js";
 
 export type AssessmentChoicePublic = {
@@ -272,6 +273,27 @@ export function isConsumingAttemptStatus(
     status === AssessmentAttemptStatus.FAILED ||
     status === AssessmentAttemptStatus.EXPIRED
   );
+}
+
+type AttemptRules = Awaited<ReturnType<typeof professionalAttemptRules>>;
+
+/**
+ * Professional track: the attempts that count now. Older evidence cycles and used-up blocks whose cooldown has
+ * passed are left out (they stay in the history). Ordinary courses: every attempt counts, as before.
+ */
+export function countingAttempts<T extends Pick<AssessmentAttempt, "status" | "startedAt" | "submittedAt" | "expiresAt">>(
+  attempts: T[],
+  maxAttempts: number,
+  rules: AttemptRules,
+): { attempts: T[]; retryAt: Date | null } {
+  if (!rules) return { attempts, retryAt: null };
+  const current = attempts.filter((a) => !rules.since || a.startedAt > rules.since);
+  const consuming = current.filter((a) => isConsumingAttemptStatus(a.status));
+  if (consuming.some((a) => a.status === AssessmentAttemptStatus.PASSED || a.status === AssessmentAttemptStatus.IN_PROGRESS)) {
+    return { attempts: current, retryAt: null };
+  }
+  const w = attemptWindow(consuming.map((a) => a.submittedAt ?? a.expiresAt ?? a.startedAt), maxAttempts, rules.cooldownHours);
+  return { attempts: w.usedInBlock ? consuming.slice(-w.usedInBlock) : [], retryAt: w.retryAt };
 }
 
 export function gradeObjectiveQuestion(input: {
@@ -624,10 +646,7 @@ export async function evaluateCourseFinalLock(
   if (await isProfessionalCourse(courseId)) {
     const reason = await professionalFinalLockReason(studentId, courseId);
     if (reason) return { locked: true, lockReason: reason };
-    const requiredQuizzes = await requiredLessonQuizzesPassed(studentId, courseId);
-    return requiredQuizzes.complete
-      ? { locked: false, lockReason: null }
-      : { locked: true, lockReason: `اجتز اختبارات الدروس المطلوبة أولاً (متبقي ${requiredQuizzes.missingCount}).` };
+    return { locked: false, lockReason: null };
   }
 
   // Narrow Super Admin override: unlock final gating only (no fabricated progress).
@@ -709,8 +728,14 @@ function toProgressItem(
       | "failed";
   } | null,
   fileState?: AssignmentFileState,
+  rules: AttemptRules = null,
 ): LessonAssessmentProgressItem {
-  const sorted = attempts
+  const window = countingAttempts(
+    attempts.slice().sort((a, b) => a.attemptNumber - b.attemptNumber),
+    assessment.maxAttempts,
+    rules,
+  );
+  const sorted = window.attempts
     .slice()
     .sort((a, b) => a.attemptNumber - b.attemptNumber);
   const resolved = resolveAttemptUiStatus({
@@ -725,6 +750,7 @@ function toProgressItem(
     })),
     maxAttempts: assessment.maxAttempts,
   });
+  if (window.retryAt && resolved.uiStatus === "exhausted_attempts") resolved.lockReason = retryAtText(window.retryAt);
   const latest = sorted[sorted.length - 1] ?? null;
   const passed = sorted.some(
     (a) => a.status === AssessmentAttemptStatus.PASSED,
@@ -830,6 +856,7 @@ export async function getCourseAssessmentsProgress(
       assessments.map((a) => a.id),
     );
 
+    const rules = await professionalAttemptRules(studentId, courseId);
     const lessonAssessments = lessonQuizzes.map((a) =>
       toProgressItem(
         a,
@@ -840,6 +867,7 @@ export async function getCourseAssessmentsProgress(
         },
         submissionByAssessment.get(a.id) ?? null,
         fileStates.get(a.id),
+        rules,
       ),
     );
 
@@ -851,6 +879,7 @@ export async function getCourseAssessmentsProgress(
             finalLock,
             submissionByAssessment.get(courseFinal.id) ?? null,
             fileStates.get(courseFinal.id),
+            rules,
           )
         : null;
 
@@ -985,6 +1014,7 @@ export async function getLessonAssessmentForStudent(
       },
       submissionMap.get(assessment.id) ?? null,
       await loadAssignmentFileState(assessment.id),
+      await professionalAttemptRules(studentId, assessment.courseId),
     );
     item.isLocked = item.uiStatus === "locked";
 
@@ -1074,6 +1104,7 @@ export async function getCourseFinalAssessmentForStudent(
       lock,
       submissionMap.get(assessment.id) ?? null,
       await loadAssignmentFileState(assessment.id),
+      await professionalAttemptRules(studentId, assessment.courseId),
     );
     item.isLocked = item.uiStatus === "locked";
 
@@ -1242,8 +1273,9 @@ export async function startAssessmentAttempt(
     });
     attempts = await Promise.all(attempts.map((a) => expireAttemptIfNeeded(a)));
 
+    const rules = await professionalAttemptRules(studentId, assessment.courseId);
     const inProgress = attempts.find(
-      (a) => a.status === AssessmentAttemptStatus.IN_PROGRESS,
+      (a) => a.status === AssessmentAttemptStatus.IN_PROGRESS && (!rules?.since || a.startedAt > rules.since),
     );
     if (inProgress) {
       return {
@@ -1261,13 +1293,14 @@ export async function startAssessmentAttempt(
       };
     }
 
-    const used = attempts.filter((a) =>
+    const window = countingAttempts(attempts, assessment.maxAttempts, rules);
+    const used = window.attempts.filter((a) =>
       isConsumingAttemptStatus(a.status),
     ).length;
     if (used >= assessment.maxAttempts) {
       throw new AppError(
         "ATTEMPTS_EXHAUSTED",
-        "استنفدت جميع المحاولات المتاحة لهذا التقييم.",
+        window.retryAt ? `استنفدت محاولات هذه الجولة. ${retryAtText(window.retryAt)}` : "استنفدت جميع المحاولات المتاحة لهذا التقييم.",
         403,
       );
     }
@@ -1470,6 +1503,14 @@ export async function submitAssessmentAttempt(
       : AssessmentAttemptStatus.FAILED;
 
     const updated = await prisma.$transaction(async (tx) => {
+      // Claim first: two simultaneous submissions of one attempt must not both be graded.
+      const claim = await tx.assessmentAttempt.updateMany({
+        where: { id: attempt.id, status: AssessmentAttemptStatus.IN_PROGRESS },
+        data: { status, submittedAt: now },
+      });
+      if (claim.count === 0) {
+        throw new AppError("ATTEMPT_NOT_IN_PROGRESS", "لا يمكن إرسال إجابات لمحاولة غير جارية.", 400);
+      }
       await tx.assessmentAnswer.deleteMany({ where: { attemptId: attempt.id } });
       if (gradedRows.length > 0) {
         await tx.assessmentAnswer.createMany({
@@ -1593,7 +1634,7 @@ export async function getAssessmentAttemptResultForStudent(
       where: { assessmentId: assessment.id, studentId },
       orderBy: { attemptNumber: "asc" },
     });
-    const used = allAttempts.filter((a) =>
+    const used = countingAttempts(allAttempts, assessment.maxAttempts, await professionalAttemptRules(studentId, assessment.courseId)).attempts.filter((a) =>
       isConsumingAttemptStatus(a.status),
     ).length;
     const attemptsRemaining = Math.max(0, assessment.maxAttempts - used);

@@ -35,7 +35,8 @@ import { isPracticalPassEvidence, UNCOUNTED_SUBMISSION_STATUSES } from "../lib/q
 import { writeAuditLog } from "./audit.service.js";
 import { recordServerLearningEvent } from "./learningTelemetry.service.js";
 import { gradingEnabled } from "./practicalActivation.service.js";
-import { isProfessionalCourse, syncAutomaticQualificationSafe } from "./qualification.service.js";
+import { isProfessionalCourse, professionalAttemptRules, syncAutomaticQualificationSafe } from "./qualification.service.js";
+import { attemptWindow, retryAtText } from "../lib/attemptWindow.js";
 import {
   EVALUATOR_VERSION,
   ProviderPermanentError,
@@ -474,7 +475,8 @@ export async function listLessonAssignmentsForStudent(studentId: string, lessonI
       },
     },
   });
-  const [aiAvailable, professional] = await Promise.all([practicalAiAvailable(), isProfessionalCourse(lesson.courseId)]);
+  const [aiAvailable, rules] = await Promise.all([practicalAiAvailable(), professionalAttemptRules(studentId, lesson.courseId)]);
+  const professional = !!rules;
   return rows.map((a) => ({
     id: a.id,
     title: a.title,
@@ -490,10 +492,21 @@ export async function listLessonAssignmentsForStudent(studentId: string, lessonI
     allowTextResponse: a.allowTextResponse,
     criteria: a.criteria,
     files: a.resources.map((r) => ({ id: r.id, fileName: r.originalFileName, size: r.size })),
-    attemptsUsed: a.submissions.filter((s) => !UNCOUNTED_SUBMISSION_STATUSES.includes(s.status)).length,
-    passed: a.submissions.some((s) => (professional ? isPracticalPassEvidence(s, { professional }) : s.status === PracticalSubmissionStatus.PASSED)),
+    ...countedAttempts(a.submissions, a.maxAttempts, rules),
+    passed: a.submissions.some((s) => (professional ? isCurrent(s, rules) && isPracticalPassEvidence(s, { professional }) : s.status === PracticalSubmissionStatus.PASSED)),
     attempts: a.submissions.map(presentSubmissionForStudent),
   }));
+}
+
+type AttemptRules = Awaited<ReturnType<typeof professionalAttemptRules>>;
+const isCurrent = (s: { createdAt: Date }, rules: AttemptRules) => !rules?.since || s.createdAt > rules.since;
+
+/** Professional track: a used-up block of attempts reopens after the cooldown. Ordinary courses count everything. */
+function countedAttempts(subs: { status: PracticalSubmissionStatus; createdAt: Date }[], max: number | null, rules: AttemptRules): { attemptsUsed: number; retryAt: Date | null } {
+  const counted = subs.filter((s) => isCurrent(s, rules) && !UNCOUNTED_SUBMISSION_STATUSES.includes(s.status));
+  if (!rules || max == null) return { attemptsUsed: counted.length, retryAt: null };
+  const w = attemptWindow(counted.map((s) => s.createdAt).sort((a, b) => a.getTime() - b.getTime()), max, rules.cooldownHours);
+  return { attemptsUsed: w.usedInBlock, retryAt: w.retryAt };
 }
 
 type SubmissionWithEval = Prisma.PracticalSubmissionGetPayload<{ include: { evaluations: true; reviews: true } }>;
@@ -576,12 +589,15 @@ export async function createSubmissionForStudent(
 
   // Identical content: do not create a new attempt or spend AI cost again.
   const latest = await prisma.practicalSubmission.findFirst({ where: { assignmentId, studentId }, orderBy: { attemptNo: "desc" }, include: { version: { select: { passThreshold: true } }, evaluations: { orderBy: { createdAt: "desc" }, take: 1 }, reviews: { orderBy: { createdAt: "desc" }, take: 1 } } });
-  // Professional track: a pass without real automatic evidence, or an attempt parked for a human, must not trap the student.
+  // Professional track: a pass without real automatic evidence, an attempt parked for a human, or anything from an
+  // earlier evidence cycle must not trap the student.
+  const rules = await professionalAttemptRules(studentId, a.courseId);
   const superseded =
     !!latest &&
-    (latest.status === PracticalSubmissionStatus.PASSED || latest.status === PracticalSubmissionStatus.MANUAL_REVIEW_REQUIRED) &&
-    (await isProfessionalCourse(a.courseId)) &&
-    !isPracticalPassEvidence(latest, { professional: true });
+    !!rules &&
+    (!isCurrent(latest, rules) ||
+      ((latest.status === PracticalSubmissionStatus.PASSED || latest.status === PracticalSubmissionStatus.MANUAL_REVIEW_REQUIRED) &&
+        !isPracticalPassEvidence(latest, { professional: true })));
   if (latest && !superseded && latest.contentHash === contentHash && latest.versionId === a.publishedVersionId) {
     if (latest.status === PracticalSubmissionStatus.PROCESSING_FAILED) {
       await requeueSubmission(latest.id);
@@ -596,11 +612,9 @@ export async function createSubmissionForStudent(
   if (latest?.status === PracticalSubmissionStatus.PASSED && !superseded) {
     throw new AppError("ALREADY_PASSED", "لقد اجتزت هذه المهمة بالفعل.", 409);
   }
-  const used = await prisma.practicalSubmission.count({
-    where: { assignmentId, studentId, status: { notIn: UNCOUNTED_SUBMISSION_STATUSES } },
-  });
+  const { attemptsUsed: used, retryAt } = countedAttempts(await prisma.practicalSubmission.findMany({ where: { assignmentId, studentId }, select: { status: true, createdAt: true } }), a.maxAttempts, rules);
   if (a.maxAttempts != null && used >= a.maxAttempts) {
-    throw new AppError("ATTEMPTS_EXHAUSTED", "استنفدت عدد المحاولات المسموح بها لهذه المهمة.", 409);
+    throw new AppError("ATTEMPTS_EXHAUSTED", retryAt ? `استنفدت محاولات هذه الجولة. ${retryAtText(retryAt)}` : "استنفدت عدد المحاولات المسموح بها لهذه المهمة.", 409);
   }
 
   const stored = parsed ? await storePrivateFile("practical-submission", studentId, parsed.buffer, parsed.mimeType) : null;

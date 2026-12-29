@@ -158,6 +158,10 @@ export const qualificationPolicySchema = z.object({
   requireAllRequiredLessons: z.boolean().optional(),
   /** Strict automatic track: implies lessons, tasks and an auto-graded final, with real AI evidence only. */
   professionalTrack: z.boolean().optional(),
+  /** Share of a video lesson that must have been observed playing (professional track). */
+  minLessonCoveragePercent: z.number().int().min(50).max(100).optional(),
+  /** Hours before a used-up block of attempts reopens (professional track). */
+  retryCooldownHours: z.number().int().min(1).max(720).optional(),
   minAverageScore: z.number().int().min(0).max(100).nullable().default(null),
   notes: z.string().max(4000).nullable().optional(),
 });

@@ -10,3 +10,18 @@ export function saveGrantTokenFromHash(hash: string): boolean {
 }
 export const readGrantToken = () => sessionStorage.getItem(KEY);
 export const clearGrantToken = () => sessionStorage.removeItem(KEY);
+
+/** The confirmation code is shown once by the server; this tab keeps it so that a reload does not lose it. */
+const CONSENT_KEY = "sh-orderzhouse-consent";
+export const savePendingConsent = (c: { confirmationExpiresAt: string }) => sessionStorage.setItem(CONSENT_KEY, JSON.stringify(c));
+export const clearPendingConsent = () => sessionStorage.removeItem(CONSENT_KEY);
+export function readPendingConsent<T extends { confirmationExpiresAt: string }>(): T | null {
+  try {
+    const c = JSON.parse(sessionStorage.getItem(CONSENT_KEY) ?? "null") as T | null;
+    if (c && new Date(c.confirmationExpiresAt).getTime() > Date.now()) return c;
+  } catch {
+    /* treated as absent */
+  }
+  clearPendingConsent();
+  return null;
+}

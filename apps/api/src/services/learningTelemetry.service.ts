@@ -6,6 +6,8 @@ import { isPlausibleSegment, summarizeCoverage } from "../lib/playbackIntervals.
 import { prisma } from "../lib/prisma.js";
 import { assertStudentEnrollmentForPublishedCourse } from "./studentLearning.service.js";
 import { studentCanAccessCourse } from "../lib/qaPrivateCourses.js";
+import { verifyLessonPlayback } from "./lessonEvidence.service.js";
+import { syncAutomaticQualificationSafe } from "./qualification.service.js";
 
 /** Max allowed difference between player-reported and stored lesson duration. */
 const DURATION_TOLERANCE_SECONDS = 15;
@@ -249,7 +251,12 @@ export async function flushDirtySummaries(where: { studentId?: string } = {}, li
     select: { studentId: true, lessonId: true },
     take: limit,
   });
-  for (const d of dirty) await recomputeLessonSummary(d.studentId, d.lessonId);
+  for (const d of dirty) {
+    await recomputeLessonSummary(d.studentId, d.lessonId);
+    // Professional track: watching the lesson is what completes it.
+    const proven = await verifyLessonPlayback(d.studentId, d.lessonId);
+    if (proven) await syncAutomaticQualificationSafe(proven.courseId, [d.studentId]);
+  }
   return dirty.length;
 }
 

@@ -268,7 +268,7 @@ export const practicalApi = {
     get<{ items: { course: { id: string; title: string; status: string; lessons: number }; qualificationEnabled: boolean; assignments: number; ready: number; published: number; awaitingModelAnswer: number; awaitingAcademicApproval?: number }[] }>(
       `/readiness${courseIds?.length ? `?courseIds=${courseIds.join(",")}` : ""}`,
     ),
-  getPolicy: (courseId: string) => get<null | { enabled: boolean; requireAllRequiredTasks: boolean; requireLessonQuizzesPassed: boolean; requireFinalAssessment: boolean; requireAllRequiredLessons: boolean; professionalTrack: boolean; minAverageScore: number | null; notes: string | null }>(`/courses/${courseId}/qualification-policy`),
+  getPolicy: (courseId: string) => get<null | { enabled: boolean; requireAllRequiredTasks: boolean; requireLessonQuizzesPassed: boolean; requireFinalAssessment: boolean; requireAllRequiredLessons: boolean; professionalTrack: boolean; minLessonCoveragePercent: number; retryCooldownHours: number; minAverageScore: number | null; notes: string | null }>(`/courses/${courseId}/qualification-policy`),
   putPolicy: (courseId: string, body: unknown) => send("PUT", `/courses/${courseId}/qualification-policy`, body),
 };
 

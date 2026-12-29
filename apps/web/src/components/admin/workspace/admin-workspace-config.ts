@@ -13,6 +13,7 @@ import {
   Home,
   KeyRound,
   LayoutDashboard,
+  Link2,
   ScrollText,
   Settings,
   Sparkles,
@@ -285,6 +286,13 @@ export const SUPER_ADMIN_SUB_NAV: WorkspaceNavItem[] = [
     href: `${superRoot}/practical-assignments`,
     icon: Sparkles,
     match: (p) => startsWith(p, superRoot, "practical-assignments"),
+  },
+  {
+    id: "orderzhouse-links",
+    label: "ربط OrderzHouse",
+    href: `${superRoot}/orderzhouse-links`,
+    icon: Link2,
+    match: (p) => startsWith(p, superRoot, "orderzhouse-links"),
   },
   {
     id: "academic-review",

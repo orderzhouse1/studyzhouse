@@ -45,14 +45,16 @@ export async function createWorld(app: Express, prisma: PrismaClient, base: stri
     return agent;
   }
 
+  const adminAgent = await login(admin.email);
+
   /** Course with 2 required lessons, `tasks` required tasks and an auto-graded final (1 question, 80%). */
-  async function course(opts: { professional?: boolean; policy?: Record<string, unknown> | null; tasks?: number; final?: "QUIZ" | "PDF" | null; maxAttempts?: number } = {}) {
+  async function course(opts: { professional?: boolean; policy?: Record<string, unknown> | null; tasks?: number; final?: "QUIZ" | "PDF" | null; maxAttempts?: number; approve?: boolean } = {}) {
     const { professional = true, tasks = 2, final = "QUIZ", maxAttempts = 3 } = opts;
     const slug = `c-${run}-${++n}`;
     const c = await prisma.course.create({ data: { title: `Course ${n}`, slug, description: "d", pricingType: "FREE", status: "PUBLISHED", categoryId: category.id, createdById: admin.id } });
     const section = await prisma.courseSection.create({ data: { courseId: c.id, title: "S", sortOrder: 0 } });
     const lessons = [];
-    for (const i of [0, 1]) lessons.push(await prisma.lesson.create({ data: { courseId: c.id, sectionId: section.id, title: `L${i}`, status: "PUBLISHED", sortOrder: i, isRequired: true } as never }));
+    for (const i of [0, 1]) lessons.push(await prisma.lesson.create({ data: { courseId: c.id, sectionId: section.id, title: `L${i}`, status: "PUBLISHED", sortOrder: i, isRequired: true, youtubeVideoId: `vid${run}${i}`.slice(0, 11), durationSeconds: 60 } as never }));
     const assignments: { id: string; versionId: string }[] = [];
     for (let i = 0; i < tasks; i++) {
       const a = await prisma.practicalAssignment.create({ data: { courseId: c.id, lessonId: lessons[0]!.id, title: `Task ${i}`, instructions: "اكتب", status: "PUBLISHED", modelAnswerText: "إجابة", sortOrder: i } });
@@ -63,14 +65,20 @@ export async function createWorld(app: Express, prisma: PrismaClient, base: stri
     const finalRow = final
       ? await prisma.assessment.create({
           data: {
-            courseId: c.id, scope: "COURSE_FINAL", deliveryMode: final === "QUIZ" ? "QUIZ" : "PDF_ASSIGNMENT", title: "Final", isEnabled: true, passingScore: 80, maxAttempts,
+            courseId: c.id, scope: "COURSE_FINAL", deliveryMode: final === "QUIZ" ? "QUIZ" : "PDF_ASSIGNMENT", title: "Final", isEnabled: true, passingScore: 80, maxAttempts, allowAnswerReview: false,
             ...(final === "QUIZ" ? { questions: { create: [{ questionText: "س", questionType: "TRUE_FALSE", choices: { create: [{ choiceText: "صح", isCorrect: true, sortOrder: 0 }, { choiceText: "خطأ", isCorrect: false, sortOrder: 1 }] } }] } } : {}),
           },
           include: { questions: { include: { choices: true } } },
         })
       : null;
     if (opts.policy !== null) await prisma.courseQualificationPolicy.create({ data: { courseId: c.id, enabled: true, professionalTrack: professional, ...opts.policy } });
+    if (opts.approve ?? (professional && opts.policy !== null && tasks > 0 && final === "QUIZ")) await approve(c.id);
     return { id: c.id, slug, lessons, assignments, final: finalRow };
+  }
+  async function approve(courseId: string): Promise<number> {
+    const r = await adminAgent.post(`${base}/super-admin/courses/${courseId}/qualification-policy/approve`).set("Origin", ORIGIN).send({ note: "اعتماد لأغراض الاختبار" });
+    if (r.status !== 200) throw new Error(`approve ${r.status} ${JSON.stringify(r.body)}`);
+    return r.body.data.approvedVersion as number;
   }
   type Course = Awaited<ReturnType<typeof course>>;
 
@@ -98,8 +106,16 @@ export async function createWorld(app: Express, prisma: PrismaClient, base: stri
     return processJob(job, provider, "fixture-worker");
   }
   const pass = (score = 90) => fixtureProvider(() => aiResult(score));
+  /** Playback telemetry exactly as the web player sends it. */
+  const watch = (s: Student, l: { id: string; youtubeVideoId: string | null }, over: Record<string, unknown> = {}) =>
+    s.agent.post(`${base}/student/telemetry/playback`).set("Origin", ORIGIN).send({
+      lessonId: l.id, sessionId: `ses_${randomBytes(6).toString("hex")}`, videoId: l.youtubeVideoId, playerDuration: 60, events: [],
+      segments: [{ segmentId: `seg_${randomBytes(6).toString("hex")}`, start: 0, end: 60, rate: 1, wallClockSeconds: 60, hidden: false, ...over }],
+    });
   async function finishLessons(s: Student, c: Course) {
     for (const l of c.lessons) {
+      const t = await watch(s, l);
+      if (t.status >= 300) throw new Error(`telemetry ${t.status} ${JSON.stringify(t.body)}`);
       const r = await s.agent.post(`${base}/student/lessons/${l.id}/complete`).set("Origin", ORIGIN);
       if (r.status !== 200) throw new Error(`complete ${r.status} ${JSON.stringify(r.body)}`);
     }
@@ -119,6 +135,5 @@ export async function createWorld(app: Express, prisma: PrismaClient, base: stri
     if (r.status >= 300) throw new Error(`final ${r.status} ${JSON.stringify(r.body)}`);
   }
   const events = (studentId: string, courseId: string, type: string) => prisma.learningEvent.count({ where: { studentId, courseId, type } });
-  const adminAgent = await login(admin.email);
-  return { admin, adminAgent, course, student, submit, run1, pass, finishLessons, startFinal, takeFinal, qualify, events };
+  return { admin, adminAgent, course, approve, student, watch, submit, run1, pass, finishLessons, startFinal, takeFinal, qualify, events };
 }

@@ -101,7 +101,7 @@ export function PracticalCourseManager({ courseId, root }: { courseId: string; r
 
       <div className="grid gap-4 xl:grid-cols-[20rem_1fr]">
         <aside className="space-y-3">
-          <QualificationPolicyCard courseId={courseId} />
+          <QualificationPolicyCard courseId={courseId} canApprove={root === "/super-admin"} />
           <nav className="rounded-2xl border border-border bg-card p-2 shadow-sm" aria-label="دروس الكورس">
             {structure.sections.map((s) => (
               <div key={s.id} className="mb-2">
@@ -164,19 +164,77 @@ export function PracticalCourseManager({ courseId, root }: { courseId: string; r
   );
 }
 
-function QualificationPolicyCard({ courseId }: { courseId: string }) {
-  const [p, setP] = useState({ enabled: false, requireAllRequiredTasks: true, requireLessonQuizzesPassed: false, requireFinalAssessment: false, requireAllRequiredLessons: false, professionalTrack: false, minAverageScore: null as number | null });
+type PolicyVersionState = { professional: boolean; configurationIssues: string[]; approvedVersion: number | null; matchesApproved: boolean };
+const POLICY_ISSUES: Record<string, string> = {
+  NO_REQUIRED_LESSONS: "لا توجد دروس مطلوبة منشورة",
+  LESSON_WITHOUT_AUTOMATIC_EVIDENCE: "درس مطلوب بلا فيديو معروف المدة وبلا اختبار آلي",
+  NO_REQUIRED_TASKS: "لا توجد مهام عملية إلزامية منشورة",
+  TASK_WITHOUT_AI_GRADING: "مهمة إلزامية بلا تقييم آلي",
+  TASK_NOT_GRADABLE: "مهمة إلزامية بلا إجابة نموذجية أو معايير مجموعها 100",
+  NO_AUTO_GRADED_FINAL: "لا يوجد اختبار نهائي يُصحَّح تلقائيًا",
+  FINAL_REVEALS_ANSWERS: "الاختبار النهائي يعرض الإجابات بعد التسليم",
+  THRESHOLD_TOO_LOW: "حد نجاح أقل من 80",
+};
+
+/** Freezing the requirements is a named, deliberate act: only an approved version can be granted to OrderzHouse. */
+function PolicyApproval({ courseId, canApprove, refreshKey }: { courseId: string; canApprove: boolean; refreshKey: number }) {
+  const [v, setV] = useState<PolicyVersionState | null>(null);
+  const [note, setNote] = useState("");
+  const [msg, setMsg] = useState<string | null>(null);
+  useEffect(() => {
+    if (canApprove) void adminFetchJson<{ data: PolicyVersionState }>(`/super-admin/courses/${courseId}/qualification-policy/version`).then((r) => setV(r.data)).catch(() => setV(null));
+  }, [courseId, canApprove, refreshKey]);
+  if (!v?.professional) return null;
+  async function approve() {
+    try {
+      const r = await adminFetchJson<{ data: PolicyVersionState }>(`/super-admin/courses/${courseId}/qualification-policy/approve`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ note }) });
+      setV(r.data);
+      setNote("");
+      setMsg(null);
+    } catch (e) {
+      setMsg(e instanceof Error ? e.message : "تعذّر الاعتماد.");
+    }
+  }
+  return (
+    <div className="space-y-2 border-t border-border pt-2 text-xs">
+      <p className="font-bold text-heading">{v.approvedVersion ? `الإصدار المعتمد: ${v.approvedVersion}` : "لا يوجد إصدار معتمد"}</p>
+      {v.configurationIssues.length ? (
+        <ul className="list-disc space-y-1 pe-1 ps-4 text-destructive">
+          {v.configurationIssues.map((i) => (
+            <li key={i}>{POLICY_ISSUES[i] ?? i}</li>
+          ))}
+        </ul>
+      ) : v.matchesApproved ? (
+        <p className="text-emerald-700">المتطلبات الحالية مطابقة للإصدار المعتمد.</p>
+      ) : (
+        <>
+          <p className="text-muted-foreground">{v.approvedVersion ? "تغيّرت المتطلبات منذ آخر اعتماد. لن تُقبل طلبات ربط جديدة قبل اعتماد إصدار جديد، ويبقى المتدربون الحاليون على إصدارهم." : "اعتمد المتطلبات الحالية لتُقبل طلبات الربط من OrderzHouse."}</p>
+          <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="سبب الاعتماد أو مرجعه" aria-label="سبب الاعتماد أو مرجعه" className={inputCls} />
+          <Button size="sm" className="w-full" disabled={note.trim().length < 5} onClick={() => void approve()}>
+            اعتماد الإصدار {(v.approvedVersion ?? 0) + 1}
+          </Button>
+        </>
+      )}
+      {msg ? <p className="text-destructive">{msg}</p> : null}
+    </div>
+  );
+}
+
+function QualificationPolicyCard({ courseId, canApprove }: { courseId: string; canApprove: boolean }) {
+  const [saves, setSaves] = useState(0);
+  const [p, setP] = useState({ enabled: false, requireAllRequiredTasks: true, requireLessonQuizzesPassed: false, requireFinalAssessment: false, requireAllRequiredLessons: false, professionalTrack: false, minLessonCoveragePercent: 90, retryCooldownHours: 24, minAverageScore: null as number | null });
   const [loaded, setLoaded] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   useEffect(() => {
     practicalApi.getPolicy(courseId).then((r) => {
-      if (r) setP({ enabled: r.enabled, requireAllRequiredTasks: r.requireAllRequiredTasks, requireLessonQuizzesPassed: r.requireLessonQuizzesPassed, requireFinalAssessment: r.requireFinalAssessment, requireAllRequiredLessons: r.requireAllRequiredLessons, professionalTrack: r.professionalTrack, minAverageScore: r.minAverageScore });
+      if (r) setP({ enabled: r.enabled, requireAllRequiredTasks: r.requireAllRequiredTasks, requireLessonQuizzesPassed: r.requireLessonQuizzesPassed, requireFinalAssessment: r.requireFinalAssessment, requireAllRequiredLessons: r.requireAllRequiredLessons, professionalTrack: r.professionalTrack, minLessonCoveragePercent: r.minLessonCoveragePercent, retryCooldownHours: r.retryCooldownHours, minAverageScore: r.minAverageScore });
       setLoaded(true);
     });
   }, [courseId]);
   async function save() {
     try {
       await practicalApi.putPolicy(courseId, p);
+      setSaves((n) => n + 1);
       setMsg("تم الحفظ.");
     } catch (e) {
       setMsg(e instanceof Error ? e.message : "تعذّر الحفظ.");
@@ -208,6 +266,18 @@ function QualificationPolicyCard({ courseId }: { courseId: string }) {
           {box("requireAllRequiredTasks", "اجتياز جميع المهام الإلزامية")}
           {box("requireLessonQuizzesPassed", "اجتياز اختبارات الدروس المفعّلة")}
           {box("requireFinalAssessment", "اجتياز التقييم النهائي")}
+          {p.professionalTrack ? (
+            <>
+              <label className="flex items-center justify-between gap-2 text-xs">
+                نسبة المشاهدة المطلوبة لكل درس (%)
+                <input type="number" min={50} max={100} value={p.minLessonCoveragePercent} onChange={(e) => setP({ ...p, minLessonCoveragePercent: Number(e.target.value) })} className="w-20 rounded-lg border border-border bg-background px-2 py-1 text-xs" />
+              </label>
+              <label className="flex items-center justify-between gap-2 text-xs">
+                الانتظار بعد نفاد المحاولات (ساعة)
+                <input type="number" min={1} max={720} value={p.retryCooldownHours} onChange={(e) => setP({ ...p, retryCooldownHours: Number(e.target.value) })} className="w-20 rounded-lg border border-border bg-background px-2 py-1 text-xs" />
+              </label>
+            </>
+          ) : null}
           <label className="flex items-center justify-between gap-2 text-xs">
             حد أدنى لمتوسط الدرجات
             <input type="number" min={0} max={100} value={p.minAverageScore ?? ""} onChange={(e) => setP({ ...p, minAverageScore: e.target.value === "" ? null : Number(e.target.value) })} className="w-20 rounded-lg border border-border bg-background px-2 py-1 text-xs" placeholder="—" />
@@ -216,6 +286,7 @@ function QualificationPolicyCard({ courseId }: { courseId: string }) {
             حفظ المتطلبات
           </Button>
           {msg ? <p className="text-[0.6875rem] text-muted-foreground">{msg}</p> : null}
+          <PolicyApproval courseId={courseId} canApprove={canApprove} refreshKey={saves} />
           <p className="text-[0.625rem] leading-relaxed text-muted-foreground">التأهيل منفصل عن إكمال الدروس والشهادات، ولا يصدر شهادات تلقائيًا.</p>
         </>
       )}

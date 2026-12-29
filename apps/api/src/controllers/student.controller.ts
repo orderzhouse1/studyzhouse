@@ -33,7 +33,8 @@ import {
   type LessonProgressBody,
 } from "@studyhouse/shared";
 import { studentCanAccessCourse, studentCourseWhere } from "../lib/qaPrivateCourses.js";
-import { syncAutomaticQualificationSafe } from "../services/qualification.service.js";
+import { isProfessionalCourse, syncAutomaticQualificationSafe } from "../services/qualification.service.js";
+import { verifyLessonPlayback } from "../services/lessonEvidence.service.js";
 
 const DESCRIPTION_MAX = 8000;
 
@@ -660,6 +661,18 @@ export async function postStudentLessonComplete(
     studentId,
     lesson.courseId,
   );
+
+  // Professional track: this button cannot complete a video lesson, only observed playback can.
+  if (lesson.youtubeVideoId && (await isProfessionalCourse(lesson.courseId))) {
+    await verifyLessonPlayback(studentId, lesson.id);
+    const proven = await prisma.lessonProgress.findFirst({
+      where: { enrollmentId: enrollment.id, lessonId: lesson.id, evidenceVerifiedAt: enrollment.evidenceValidFrom ? { gt: enrollment.evidenceValidFrom } : { not: null } },
+      select: { id: true },
+    });
+    if (!proven) {
+      throw new AppError("LESSON_NOT_WATCHED", "يكتمل هذا الدرس تلقائيًا بعد مشاهدة الفيديو كاملًا داخل الموقع.", 409);
+    }
+  }
 
   const now = new Date();
 

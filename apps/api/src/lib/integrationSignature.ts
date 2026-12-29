@@ -1,12 +1,12 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 
 /**
- * Contract V1 request signature, identical in both directions:
+ * Shared contract V1 request signature, identical in both directions:
  *
- *   v1\nMETHOD\nPATH\nTIMESTAMP\nNONCE\nSHA256_HEX(raw body)
+ *   v1\nMETHOD\nEXTERNAL_PATH\nTIMESTAMP\nNONCE\nSHA256_HEX(raw body)
  *
- * PATH is the contract path (e.g. /integrations/orderzhouse/v1/activation-grants), independent of any host or
- * API prefix in front of it. TIMESTAMP is unix seconds. Signature is "v1=" + hex(HMAC-SHA256(secret, string)).
+ * EXTERNAL_PATH is the exact path of the request on the wire, including /api or /api/v1. TIMESTAMP is unix seconds.
+ * The secret is used as its UTF-8 bytes. Signature is "v1=" + hex(HMAC-SHA256(secret, string)).
  */
 export const SIGNATURE_HEADERS = {
   key: "x-integration-key",

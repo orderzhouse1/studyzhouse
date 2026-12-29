@@ -30,6 +30,7 @@ const prismaMock = {
   lessonProgress: { findMany: vi.fn() },
   assessment: { findMany: vi.fn(), findFirst: vi.fn(), findUnique: vi.fn() },
   assessmentAttempt: {
+    updateMany: vi.fn(async () => ({ count: 1 })),
     findMany: vi.fn(),
     findUnique: vi.fn(),
     create: vi.fn(),
