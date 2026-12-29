@@ -48,6 +48,8 @@ services:
     ports: ["127.0.0.1:3101:3000"]
     environment:
       NODE_ENV: production
+      # The page guard checks the session with the same key as the API; without it every sign-in loops.
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?run setup.sh}
       API_INTERNAL_URL: http://api:4000
       NEXT_PUBLIC_APP_URL: https://${STAGING_HOST}
     mem_limit: 1g
