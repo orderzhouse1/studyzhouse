@@ -1,3 +1,4 @@
+import { publicCourseWhere } from "../lib/courseVisibility.js";
 import type { Request, Response } from "express";
 import {
   CourseStatus,
@@ -44,7 +45,7 @@ export async function createPaymentRequestStudent(
   const body = req.body as StudentPaymentRequestCreateBody;
 
   const course = await prisma.course.findFirst({
-    where: { id: body.courseId, status: CourseStatus.PUBLISHED },
+    where: { id: body.courseId, ...publicCourseWhere() },
   });
 
   if (!course) {

@@ -1,3 +1,4 @@
+import { publicCourseWhere } from "../lib/courseVisibility.js";
 import {
   CourseStatus,
   EnrollmentStatus,
@@ -124,7 +125,7 @@ export async function listRecommendationsForStudent(
         select: { course: { select: { categoryId: true } } },
       }),
       prisma.course.findMany({
-        where: { status: CourseStatus.PUBLISHED },
+        where: publicCourseWhere(),
         include: { category: true },
         orderBy: { publishedAt: "desc" },
         take: 120,

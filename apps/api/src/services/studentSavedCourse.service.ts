@@ -1,3 +1,4 @@
+import { publicCourseWhere } from "../lib/courseVisibility.js";
 import {
   CourseStatus,
   EnrollmentStatus,
@@ -111,7 +112,7 @@ export async function saveCourseForStudent(
   courseId: string,
 ): Promise<{ saved: boolean }> {
   const course = await prisma.course.findFirst({
-    where: { id: courseId, status: CourseStatus.PUBLISHED },
+    where: { id: courseId, ...publicCourseWhere() },
     select: { id: true },
   });
   if (!course) {

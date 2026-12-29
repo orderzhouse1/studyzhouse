@@ -1,3 +1,4 @@
+import { publicCourseWhere } from "../lib/courseVisibility.js";
 import {
   CourseStatus,
   UserRole,
@@ -42,7 +43,7 @@ export async function resolveHomepageHeroMetricValue(
       return prisma.user.count({ where: STUDENT_WHERE });
     case "available_courses":
       return prisma.course.count({
-        where: { status: CourseStatus.PUBLISHED },
+        where: publicCourseWhere(),
       });
     default:
       return 0;

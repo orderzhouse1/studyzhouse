@@ -1,3 +1,4 @@
+import { publicCourseWhere } from "../lib/courseVisibility.js";
 import type {
   CourseReviewCreateBody,
   CourseReviewPatchBody,
@@ -115,7 +116,7 @@ export async function listPublishedReviewsForCourseSlug(
   ratingSummary: { averageRating: number | null; reviewCount: number };
 }> {
   const course = await prisma.course.findFirst({
-    where: { slug, status: CourseStatus.PUBLISHED },
+    where: { slug, ...publicCourseWhere() },
     select: { id: true },
   });
 

@@ -116,6 +116,7 @@ export function OrderzhouseConfirmPanel(): React.ReactElement {
           <section className="space-y-4 rounded-2xl border border-emerald-200/80 bg-emerald-50/60 p-6 text-center" aria-live="polite">
             <CheckCircle2 className="mx-auto h-10 w-10 text-emerald-600" aria-hidden />
             <h2 className="text-lg font-bold text-emerald-950">تم الربط وتفعيل المسار</h2>
+            <p className="text-sm leading-relaxed text-emerald-950">أكمل الدروس من موقع StudyzHouse في المتصفح، على الحاسوب أو الهاتف. مشاهدة الفيديو في تطبيق StudyzHouse لا تُحتسب في التأهيل.</p>
             <p className="text-sm text-emerald-900/85">{link.course.title}</p>
             <Button asChild size="sm" className="rounded-full px-4">
               <Link href={`/learn/${link.course.slug}`}>

@@ -94,6 +94,45 @@ suite("OrderzHouse snapshots, revocation and delivery (real HTTP)", () => {
     expect((await t.events(l.b.linkId)).at(-1)!.payload).toMatchObject({ qualificationStatus: "REVOKED", enrollmentStatus: "REVOKED" });
   });
 
+  it("restoring a suspended account brings valid evidence back, but never a cancelled enrollment", async () => {
+    const kept = await t.linked("restore-ok");
+    const cancelled = await t.linked("restore-cancelled");
+    const status = (id: string) => t.prisma.user.updateMany({ where: { id: { in: [kept.s.id, cancelled.s.id] } }, data: { status: id as "ACTIVE" } });
+    for (const l of [kept, cancelled]) await t.w.qualify(l.s, l.c);
+    await t.drain();
+    await status("SUSPENDED");
+    await t.oz.reconcileOrderzhouse();
+    await t.drain();
+    for (const l of [kept, cancelled]) expect((await t.snapshot(l.b.linkId, l.c.id)).qualificationStatus).toBe("REVOKED");
+    await t.prisma.enrollment.update({ where: { id: cancelled.s.enrollmentId }, data: { status: "REVOKED" } });
+    await status("ACTIVE");
+    await t.oz.reconcileOrderzhouse();
+    await t.drain();
+    expect((await t.snapshot(kept.b.linkId, kept.c.id)).qualificationStatus).toBe("QUALIFIED");
+    expect((await t.snapshot(cancelled.b.linkId, cancelled.c.id)).qualificationStatus).toBe("REVOKED");
+    await t.prisma.enrollment.update({ where: { id: cancelled.s.enrollmentId }, data: { status: "ACTIVE" } });
+    await t.oz.reconcileOrderzhouse();
+    await t.drain();
+    expect((await t.snapshot(cancelled.b.linkId, cancelled.c.id)).qualificationStatus).toBe("NOT_STARTED");
+  });
+
+  it("a published professional track is not listed, shown or sold publicly, and ordinary courses still are", async () => {
+    const l = await t.linked("hidden");
+    const ordinary = await t.w.course({ professional: false, policy: null });
+    await t.prisma.course.updateMany({ where: { id: { in: [l.c.id, ordinary.id] } }, data: { pricingType: "PAID", price: 70 } });
+    const { default: request } = await import("supertest");
+    const page = async (slug: string) => (await request(t.app).get(`${base}/courses/${slug}`)).status;
+    expect([await page(l.c.slug), await page(ordinary.slug)]).toEqual([404, 200]);
+    const { publicCourseWhere } = await import("../lib/courseVisibility.js");
+    const listed = (await t.prisma.course.findMany({ where: { AND: [publicCourseWhere(), { id: { in: [l.c.id, ordinary.id] } }] }, select: { id: true } })).map((c) => c.id);
+    expect(listed).toEqual([ordinary.id]);
+    const buyer = await t.w.student("buyer");
+    const buy = await buyer.agent.post(`${base}/student/payment-requests`).set("Origin", ORIGIN).send({ courseId: l.c.id });
+    expect(buy.status).toBeGreaterThanOrEqual(400);
+    expect(await t.prisma.paymentRequest.count({ where: { courseId: l.c.id } })).toBe(0);
+    expect((await l.s.agent.get(`${base}/student/courses/${l.c.slug}/learn`)).status).toBe(200); // the linked learner, without paying
+  });
+
   it.each(["ORDERZHOUSE", "STUDYZHOUSE"])("link ended by %s: terminal REVOKED, retried until delivered, nothing afterwards", async (by) => {
     const l = await t.linked(`end-${by.toLowerCase()}`);
     await t.w.qualify(l.s, l.c);

@@ -1,3 +1,4 @@
+import { publicCourseWhere } from "../lib/courseVisibility.js";
 import {
   AppleIapPurchaseStatus,
   CourseStatus,
@@ -27,7 +28,7 @@ export type AppleIapPurchaseInput = {
 async function findIosPurchasableCourseByProductId(productId: string) {
   return prisma.course.findFirst({
     where: {
-      status: CourseStatus.PUBLISHED,
+      ...publicCourseWhere(),
       pricingType: PricingType.PAID,
       iosPurchasable: true,
       appleProductId: productId,
@@ -47,7 +48,7 @@ async function findIosPurchasableCourseById(courseId: string) {
   return prisma.course.findFirst({
     where: {
       id: courseId,
-      status: CourseStatus.PUBLISHED,
+      ...publicCourseWhere(),
       pricingType: PricingType.PAID,
       iosPurchasable: true,
       appleProductId: { not: null },

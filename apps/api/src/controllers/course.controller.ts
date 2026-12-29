@@ -1,3 +1,4 @@
+import { publicCourseWhere } from "../lib/courseVisibility.js";
 import type { Request, Response } from "express";
 import type { Course } from "@prisma/client";
 import {
@@ -151,9 +152,7 @@ export async function listCoursesPublic(
   );
   const { skip, take } = prismaSkipTake(query.page, query.pageSize);
 
-  const where: Prisma.CourseWhereInput = {
-    status: CourseStatus.PUBLISHED,
-  };
+  const where: Prisma.CourseWhereInput = publicCourseWhere();
 
   if (query.categorySlug) {
     const categoryRow = await prisma.category.findFirst({
@@ -286,7 +285,7 @@ export async function getCourseBySlugPublic(
   );
 
   const course = await prisma.course.findFirst({
-    where: { slug, status: CourseStatus.PUBLISHED },
+    where: { slug, ...publicCourseWhere() },
     include: {
       category: true,
       _count: { select: { lessons: { where: { status: "PUBLISHED" } } } },
