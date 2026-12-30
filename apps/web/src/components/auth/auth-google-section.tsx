@@ -19,10 +19,10 @@ function GoogleAuthFallback(): React.ReactElement {
   );
 }
 
-export function AuthGoogleSection(): React.ReactElement {
+export function AuthGoogleSection({ next }: { next?: string } = {}): React.ReactElement {
   return (
     <Suspense fallback={<GoogleAuthFallback />}>
-      <GoogleAuthButton />
+      <GoogleAuthButton next={next} />
     </Suspense>
   );
 }

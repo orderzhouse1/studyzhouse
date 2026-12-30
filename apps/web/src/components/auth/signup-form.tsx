@@ -2,17 +2,22 @@
 
 import { ArrowRight, CheckCircle2, Loader2 } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 
 import { AuthGoogleSection } from "@/components/auth/auth-google-section";
+import { LinkingNotice } from "@/components/auth/linking-notice";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
+  loginRequest,
   signupRequestOtp,
   signupResendOtp,
   signupVerifyOtp,
 } from "@/lib/auth-api";
+import { ORDERZHOUSE_CONFIRM_PATH } from "@/lib/orderzhouse-grant";
+import { useLinkingFlow } from "@/lib/use-linking-flow";
 
 function fieldError(
   errors: Record<string, string[]> | undefined,
@@ -32,6 +37,8 @@ function maskEmail(email: string): string {
 type Step = "account" | "otp" | "success";
 
 export function SignupForm(): React.ReactElement {
+  const router = useRouter();
+  const { linking, authHref } = useLinkingFlow();
   const [step, setStep] = useState<Step>("account");
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
@@ -118,6 +125,16 @@ export function SignupForm(): React.ReactElement {
       code: otp.trim(),
     });
 
+    if (result.ok && linking) {
+      // Linking only: sign in with the details just verified, so the request continues without a second form.
+      const login = await loginRequest({ email: email.trim().toLowerCase(), password }).catch(() => null);
+      if (login?.ok) {
+        router.replace(ORDERZHOUSE_CONFIRM_PATH);
+        router.refresh();
+        return;
+      }
+    }
+
     setLoading(false);
 
     if (!result.ok) {
@@ -169,7 +186,7 @@ export function SignupForm(): React.ReactElement {
           </p>
         </div>
         <Button asChild className="h-10 w-full rounded-xl text-sm font-semibold">
-          <Link href="/login">تسجيل الدخول</Link>
+          <Link href={authHref("/login")}>تسجيل الدخول</Link>
         </Button>
       </div>
     );
@@ -275,6 +292,7 @@ export function SignupForm(): React.ReactElement {
 
   return (
     <div className="space-y-5">
+      {linking ? <LinkingNotice /> : null}
       <form className="space-y-4" onSubmit={onAccountSubmit}>
         <div className="space-y-1.5">
           <Label htmlFor="fullName" className="text-sm font-medium">
@@ -440,7 +458,7 @@ export function SignupForm(): React.ReactElement {
       <p className="text-center text-sm text-muted-foreground">
         لديك حساب؟{" "}
         <Link
-          href="/login"
+          href={authHref("/login")}
           className="font-semibold text-primary hover:text-primary/90 hover:underline"
         >
           سجّل الدخول

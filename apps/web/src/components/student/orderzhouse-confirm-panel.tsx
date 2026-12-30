@@ -1,8 +1,9 @@
 "use client";
 
-import { ArrowLeft, CheckCircle2, Link2, Loader2 } from "lucide-react";
+import { ArrowLeft, Check, CheckCircle2, Copy, Link2, Loader2 } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
 
 import { STUDENT_CONTENT_PAD } from "@/components/student/student-dashboard-ui";
 import { Button } from "@/components/ui/button";
@@ -18,7 +19,7 @@ type Preview = {
   startsNewCycle: boolean;
   expiresAt: string;
 };
-type Consent = { linkReference: string; confirmationCode: string; confirmationExpiresAt: string; continuationUrl: string | null };
+type Consent = { linkReference: string; confirmationCode: string; confirmationExpiresAt: string };
 type LinkStatus = { status: "NONE" | "AWAITING_OH_CONFIRMATION" | "ACTIVE"; linkReference: string | null; confirmationExpiresAt: string | null; course: { title: string; slug: string } | null };
 
 const post = <T,>(path: string, body: unknown) =>
@@ -33,6 +34,8 @@ const getStatus = () => studentFetchJson<{ data: LinkStatus }>("/student/orderzh
  * The link and the enrollment exist only after OrderzHouse confirms that code.
  */
 export function OrderzhouseConfirmPanel(): React.ReactElement {
+  const router = useRouter();
+  const wasWaiting = useRef(false);
   const [token, setToken] = useState<string | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [consent, setConsent] = useState<Consent | null>(null);
@@ -53,7 +56,9 @@ export function OrderzhouseConfirmPanel(): React.ReactElement {
         });
       return;
     }
-    setConsent(readPendingConsent<Consent>());
+    const pending = readPendingConsent<Consent>();
+    if (pending) wasWaiting.current = true;
+    setConsent(pending);
     getStatus()
       .then((s) => {
         setLink(s);
@@ -65,7 +70,8 @@ export function OrderzhouseConfirmPanel(): React.ReactElement {
   const waiting = consent !== null || link?.status === "AWAITING_OH_CONFIRMATION";
   useEffect(() => {
     if (!waiting || link?.status === "ACTIVE") return;
-    const id = window.setInterval(() => {
+    wasWaiting.current = true;
+    const check = () => {
       getStatus()
         .then((s) => {
           setLink(s);
@@ -77,9 +83,26 @@ export function OrderzhouseConfirmPanel(): React.ReactElement {
           if (s.status === "NONE") setError("انتهت صلاحية الرمز أو أُلغي الطلب. اطلب رابطًا جديدًا من حسابك في OrderzHouse.");
         })
         .catch(() => undefined); // the next tick tries again
-    }, 5000);
-    return () => window.clearInterval(id);
+    };
+    const id = window.setInterval(check, 5000);
+    // Browsers slow down hidden tabs, so check at once when the student comes back from OrderzHouse.
+    const onVisible = () => document.visibilityState === "visible" && check();
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
   }, [waiting, link?.status]);
+
+  // Open the course only when the confirmation happened during this visit, not each time a linked student looks here.
+  const activeSlug = link?.status === "ACTIVE" ? link.course?.slug : undefined;
+  useEffect(() => {
+    if (!activeSlug || !wasWaiting.current) return;
+    clearPendingConsent();
+    invalidateStudentDataCache();
+    const id = window.setTimeout(() => router.replace(`/learn/${activeSlug}`), 2500);
+    return () => window.clearTimeout(id);
+  }, [activeSlug, router]);
 
   async function agree() {
     if (!token || !agreed) return;
@@ -117,7 +140,8 @@ export function OrderzhouseConfirmPanel(): React.ReactElement {
             <CheckCircle2 className="mx-auto h-10 w-10 text-emerald-600" aria-hidden />
             <h2 className="text-lg font-bold text-emerald-950">تم الربط وتفعيل المسار</h2>
             <p className="text-sm leading-relaxed text-emerald-950">أكمل الدروس من موقع StudyzHouse في المتصفح، على الحاسوب أو الهاتف. مشاهدة الفيديو في تطبيق StudyzHouse لا تُحتسب في التأهيل.</p>
-            <p className="text-sm text-emerald-900/85">{link.course.title}</p>
+            <p className="text-sm font-semibold text-emerald-950">{link.course.title}</p>
+            {wasWaiting.current ? <p className="text-sm text-emerald-950">جارٍ فتح الدورة…</p> : null}
             <Button asChild size="sm" className="rounded-full px-4">
               <Link href={`/learn/${link.course.slug}`}>
                 ابدأ التعلّم <ArrowLeft className="h-3.5 w-3.5" aria-hidden />
@@ -129,25 +153,24 @@ export function OrderzhouseConfirmPanel(): React.ReactElement {
             <h2 className="text-lg font-bold text-heading">بقيت خطوة واحدة في OrderzHouse</h2>
             {consent ? (
               <>
-                <p className="text-sm text-muted-foreground">أدخل هذا الرمز في صفحة الربط داخل حسابك في OrderzHouse:</p>
-                <p dir="ltr" className="select-all break-all rounded-xl bg-muted/50 px-4 py-4 font-mono text-2xl font-bold tracking-[0.2em] text-heading">
+                <p className="text-sm text-muted-foreground">رمز التأكيد</p>
+                <p dir="ltr" className="select-all break-all rounded-2xl border-2 border-dashed border-primary/40 bg-primary/5 px-3 py-5 font-mono text-2xl font-bold tracking-[0.12em] text-heading sm:text-4xl">
                   {consent.confirmationCode}
                 </p>
+                <CopyCode code={consent.confirmationCode} />
+                <ol className="list-inside list-decimal space-y-1.5 rounded-xl bg-muted/40 p-4 text-start text-sm leading-relaxed text-heading">
+                  <li>ارجع إلى صفحة OrderzHouse الأصلية التي بدأت منها.</li>
+                  <li>لا تحدّث تلك الصفحة ولا تفتحها من جديد.</li>
+                  <li>أدخل الرمز فيها وأكّد الربط، ثم عد إلى هنا لتُفتح دورتك.</li>
+                </ol>
                 <p className="text-xs text-muted-foreground">لا ترسل الرمز إلى أي شخص. من يُدخله يربط حسابه بتأهيلك.</p>
               </>
             ) : (
               <p className="text-sm text-muted-foreground">ظهر الرمز في الصفحة التي وافقت منها فقط. إن أغلقتها فاطلب رابطًا جديدًا من OrderzHouse.</p>
             )}
             {expiresAt ? <p className="text-sm">صالح حتى {new Date(expiresAt).toLocaleTimeString("ar", { hour: "2-digit", minute: "2-digit" })}</p> : null}
-            {consent?.continuationUrl ? (
-              <Button asChild className="rounded-full">
-                <a href={consent.continuationUrl} rel="noreferrer">
-                  العودة إلى OrderzHouse
-                </a>
-              </Button>
-            ) : null}
             <p className="flex items-center justify-center gap-2 text-xs text-muted-foreground" role="status">
-              <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> بانتظار التأكيد. ستتحدث الصفحة تلقائيًا.
+              <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> بانتظار التأكيد. أبقِ هذه الصفحة مفتوحة.
             </p>
           </section>
         ) : preview ? (
@@ -157,6 +180,9 @@ export function OrderzhouseConfirmPanel(): React.ReactElement {
               <Row label="حسابك في StudyzHouse" value={`${preview.studyzhouseAccount.fullName} (${preview.studyzhouseAccount.email})`} />
               <Row label="المسار" value={preview.course.title} />
             </dl>
+            <Link href="/integrations/orderzhouse" className="inline-block text-sm font-semibold text-primary hover:underline">
+              ليس هذا حسابك؟ استخدم حسابًا آخر
+            </Link>
             <p className="text-sm text-muted-foreground">قارن رقم الطلب بالرقم الظاهر في حسابك على OrderzHouse. إن اختلف الرقمان فلا توافق.</p>
             <p className="rounded-xl bg-muted/40 p-3 text-xs leading-relaxed text-muted-foreground">
               بعد إتمام الربط يستلم OrderzHouse حالة تأهيلك في هذا المسار فقط: عدد الدروس والمهام المنجزة، وحالة الاختبار النهائي، وحالة التأهيل. لا نرسل ملفاتك أو حلولك أو درجاتك أو بياناتك المالية.
@@ -180,6 +206,27 @@ export function OrderzhouseConfirmPanel(): React.ReactElement {
           <div className="h-48 animate-pulse rounded-2xl bg-muted/40" aria-label="جارٍ التحميل" />
         )}
       </div>
+    </div>
+  );
+}
+
+function CopyCode({ code }: { code: string }) {
+  const [state, setState] = useState<"idle" | "copied" | "failed">("idle");
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(code);
+      setState("copied");
+    } catch {
+      setState("failed");
+    }
+  }
+  return (
+    <div className="space-y-2" aria-live="polite">
+      <Button type="button" className="h-12 w-full rounded-xl text-base font-semibold sm:w-auto sm:min-w-56" onClick={() => void copy()}>
+        {state === "copied" ? <Check className="h-4 w-4" aria-hidden /> : <Copy className="h-4 w-4" aria-hidden />}
+        {state === "copied" ? "تم نسخ الرمز" : "نسخ الرمز"}
+      </Button>
+      {state === "failed" ? <p className="text-sm text-destructive">تعذّر النسخ. حدّد الرمز وانسخه يدويًا.</p> : null}
     </div>
   );
 }

@@ -6,11 +6,14 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 
 import { AuthGoogleSection } from "@/components/auth/auth-google-section";
+import { LinkingNotice } from "@/components/auth/linking-notice";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { loginRequest } from "@/lib/auth-api";
+import { ORDERZHOUSE_CONFIRM_PATH } from "@/lib/orderzhouse-grant";
 import { defaultHomeForRole, safeInternalNext } from "@/lib/safe-next";
+import { useLinkingFlow } from "@/lib/use-linking-flow";
 
 export function LoginForm(): React.ReactElement {
   const router = useRouter();
@@ -18,6 +21,8 @@ export function LoginForm(): React.ReactElement {
   const nextRaw = searchParams.get("next");
 
   const safeNext = useMemo(() => safeInternalNext(nextRaw), [nextRaw]);
+
+  const { linking, authHref } = useLinkingFlow();
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -48,8 +53,14 @@ export function LoginForm(): React.ReactElement {
       return;
     }
 
+    if (linking && result.user.role !== "STUDENT") {
+      setError("الربط متاح لحسابات الطلاب فقط. ادخل بحساب طالب أو أنشئ حسابًا جديدًا.");
+      return;
+    }
+
     const destination =
       safeNext ??
+      (linking ? ORDERZHOUSE_CONFIRM_PATH : null) ??
       defaultHomeForRole(result.user.role, result.user.courseOwnerActive === true);
     router.replace(destination);
     router.refresh();
@@ -57,6 +68,7 @@ export function LoginForm(): React.ReactElement {
 
   return (
     <div className="space-y-5">
+      {linking ? <LinkingNotice /> : null}
       <form className="space-y-4" onSubmit={onSubmit}>
         <div className="space-y-1.5">
           <Label htmlFor="email" className="text-sm font-medium">
@@ -82,7 +94,7 @@ export function LoginForm(): React.ReactElement {
               كلمة المرور
             </Label>
             <Link
-              href="/forgot-password"
+              href={authHref("/forgot-password")}
               className="text-xs font-medium text-primary/90 hover:text-primary hover:underline"
             >
               نسيت كلمة المرور؟
@@ -135,12 +147,12 @@ export function LoginForm(): React.ReactElement {
         <span className="h-px flex-1 bg-border/80" aria-hidden />
       </div>
 
-      <AuthGoogleSection />
+      <AuthGoogleSection next={linking ? ORDERZHOUSE_CONFIRM_PATH : undefined} />
 
       <p className="text-center text-sm text-muted-foreground">
         ليس لديك حساب؟{" "}
         <Link
-          href="/signup"
+          href={authHref("/signup")}
           className="font-semibold text-primary hover:text-primary/90 hover:underline"
         >
           أنشئ حسابًا

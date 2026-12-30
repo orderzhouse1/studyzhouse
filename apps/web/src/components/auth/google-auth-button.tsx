@@ -6,9 +6,9 @@ import { useMemo } from "react";
 import { Button } from "@/components/ui/button";
 import { safeInternalNext } from "@/lib/safe-next";
 
-export function GoogleAuthButton(): React.ReactElement {
+export function GoogleAuthButton({ next }: { next?: string }): React.ReactElement {
   const searchParams = useSearchParams();
-  const nextRaw = searchParams.get("next");
+  const nextRaw = searchParams.get("next") ?? next ?? null;
 
   const href = useMemo(() => {
     const safeNext = safeInternalNext(nextRaw);

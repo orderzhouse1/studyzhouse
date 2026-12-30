@@ -1,4 +1,5 @@
 /** Per-tab hand-over of the single-use OrderzHouse grant token between the landing page and the confirmation page. */
+export const ORDERZHOUSE_CONFIRM_PATH = "/student/orderzhouse";
 const KEY = "sh-orderzhouse-grant";
 const TOKEN = /^OZG-[0-9a-f]{64}$/i;
 

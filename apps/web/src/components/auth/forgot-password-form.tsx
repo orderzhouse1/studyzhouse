@@ -12,6 +12,7 @@ import {
   forgotPasswordResendOtp,
   forgotPasswordVerifyOtp,
 } from "@/lib/auth-api";
+import { useLinkingFlow } from "@/lib/use-linking-flow";
 
 function fieldError(
   errors: Record<string, string[]> | undefined,
@@ -23,6 +24,7 @@ function fieldError(
 type Step = "email" | "reset" | "success";
 
 export function ForgotPasswordForm(): React.ReactElement {
+  const { authHref } = useLinkingFlow();
   const [step, setStep] = useState<Step>("email");
   const [email, setEmail] = useState("");
   const [challengeId, setChallengeId] = useState<string | null>(null);
@@ -156,7 +158,7 @@ export function ForgotPasswordForm(): React.ReactElement {
           </p>
         </div>
         <Button asChild className="h-10 w-full rounded-xl text-sm font-semibold">
-          <Link href="/login">تسجيل الدخول</Link>
+          <Link href={authHref("/login")}>تسجيل الدخول</Link>
         </Button>
       </div>
     );
@@ -281,7 +283,7 @@ export function ForgotPasswordForm(): React.ReactElement {
         </Button>
 
         <p className="text-center text-sm text-muted-foreground">
-          <Link href="/login" className="font-semibold text-primary hover:underline">
+          <Link href={authHref("/login")} className="font-semibold text-primary hover:underline">
             العودة لتسجيل الدخول
           </Link>
         </p>
@@ -354,7 +356,7 @@ export function ForgotPasswordForm(): React.ReactElement {
       </form>
 
       <p className="text-center text-sm text-muted-foreground">
-        <Link href="/login" className="font-semibold text-primary hover:underline">
+        <Link href={authHref("/login")} className="font-semibold text-primary hover:underline">
           العودة لتسجيل الدخول
         </Link>
       </p>
